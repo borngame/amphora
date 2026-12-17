@@ -1,6 +1,7 @@
 import type { Aspect, AspectId, BodyId, ComputedChart, OrbMode } from './types';
 import { norm } from './ephemeris';
-import { isAngle, type AngleId } from './aspects';
+import { isAngle } from './aspects';
+import { axisKey } from './axes';
 import { SIGNS, type Element, type Modality } from '../data/meanings';
 
 /**
@@ -26,14 +27,24 @@ export interface Pattern {
   house?: number;
   /** synastry: the pattern only exists between the two charts */
   cross?: boolean;
+  /**
+   * The pattern's corners. Usually one point each; a corner holds two or more points when they are
+   * conjunct within the pattern orb (a Sun–Mercury conjunction at the apex, say), and is named as a pair.
+   * Stelliums have none.
+   */
+  corners?: Member[][];
 }
 
 /** Contacts stacking on one planet in synastry */
-export interface Stack { target: Member; from: Member[] }
+export interface Stack { target: Member; from: Member[]; /** the aspects counted, one per contact, tightest first */ via: Aspect[] }
 
 const PLANETS: BodyId[] = ['Sun', 'Moon', 'Mercury', 'Venus', 'Mars', 'Jupiter', 'Saturn', 'Uranus', 'Neptune', 'Pluto'];
 const ORB_SCALE: Record<OrbMode, number> = { tight: 0.6, standard: 1, wide: 1.3 };
 const PATTERN_ORB: Partial<Record<AspectId, number>> = { opposition: 6, square: 6, trine: 6, sextile: 4, quincunx: 2.5 };
+/** two points this close count as one corner of a pattern: the same orb as the pattern's other major aspects */
+const CONJ_ORB = 6;
+/** the corner orb for an orb setting: 3.6° tight, 6° standard, 7.8° wide */
+export const cornerOrb = (mode: OrbMode) => CONJ_ORB * ORB_SCALE[mode];
 const ANGLE: Partial<Record<AspectId, number>> = { opposition: 180, square: 90, trine: 120, sextile: 60, quincunx: 150 };
 
 const signOf = (lon: number) => Math.floor(norm(lon) / 30);
@@ -44,8 +55,8 @@ export interface PatternInput {
   B?: ComputedChart;
   /** which points are shown and may take part */
   visible: (id: BodyId, who: 'A' | 'B') => boolean;
-  /** which angles may join a pattern */
-  angles: Record<AngleId, boolean>;
+  /** which points may form patterns at all: the planets always; the angles, nodes and Lilith if this says so */
+  include: (id: BodyId) => boolean;
   orbMode: OrbMode;
   enabled: Record<AspectId, boolean>;
   /** pairs to leave out of every pattern: synastry echoes, or aspects the planet filter hides */
@@ -55,20 +66,22 @@ export interface PatternInput {
 }
 
 export function findPatterns(inp: PatternInput): Pattern[] {
-  const eligible = (id: BodyId, who: 'A' | 'B') => (PLANETS.includes(id) || (isAngle(id) && inp.angles[id])) && inp.visible(id, who);
+  const eligible = (id: BodyId, who: 'A' | 'B') => (PLANETS.includes(id) || inp.include(id)) && inp.visible(id, who);
   const pts: Member[] = [];
   const take = (c: ComputedChart, who: 'A' | 'B') => c.points.filter((p) => eligible(p.id, who)).forEach((p) => pts.push({ id: p.id, who, lon: p.lon, house: p.house }));
   take(inp.A, 'A');
   if (inp.B) take(inp.B, 'B');
   const syn = !!inp.B;
   const scale = ORB_SCALE[inp.orbMode];
+  const corner = cornerOrb(inp.orbMode);
 
   // relation between every pair, with the pattern orbs
   const n = pts.length;
   const rel: (AspectId | null)[][] = Array.from({ length: n }, () => Array(n).fill(null));
   for (let i = 0; i < n; i++)
     for (let j = i + 1; j < n; j++) {
-      if (isAngle(pts[i].id) && isAngle(pts[j].id) && pts[i].who === pts[j].who) continue; // angles are fixed to each other
+      // points on the same chart's axes are fixed to each other (AC square MC, North opposite South Node)
+      if (pts[i].who === pts[j].who && ((isAngle(pts[i].id) && isAngle(pts[j].id)) || axisKey(pts[i].id) === axisKey(pts[j].id))) continue;
       if (inp.skip && inp.skip(pts[i], pts[j])) continue;
       const s = sep(pts[i].lon, pts[j].lon);
       let best: AspectId | null = null, bestOrb = Infinity;
@@ -104,9 +117,13 @@ export function findPatterns(inp: PatternInput): Pattern[] {
   const FILL = 5;
   const shown = [...inp.A.points.map((p) => ({ p, who: 'A' as const })), ...(inp.B ? inp.B.points.map((p) => ({ p, who: 'B' as const })) : [])]
     .filter(({ p, who }) => inp.visible(p.id, who) && (who === 'A' || !!inp.B));
-  const filler = (lon: number) => {
+  const filler = (lon: number, exclude?: Member) => {
     let best: { id: BodyId; who: 'A' | 'B'; gap: number } | undefined;
-    for (const { p, who } of shown) { const g = sep(p.lon, lon); if (g <= FILL && (!best || g < best.gap)) best = { id: p.id, who, gap: g }; }
+    for (const { p, who } of shown) {
+      // an apex on an axis always has its own other end opposite it (the AC's DC): that's not a filler
+      if (exclude && who === exclude.who && axisKey(p.id) === axisKey(exclude.id)) continue;
+      const g = sep(p.lon, lon); if (g <= FILL && (!best || g < best.gap)) best = { id: p.id, who, gap: g };
+    }
     return best;
   };
 
@@ -117,7 +134,7 @@ export function findPatterns(inp: PatternInput): Pattern[] {
         for (let k = 0; k < n; k++) {
           if (k === i || k === j || !is(i, k, 'square') || !is(j, k, 'square')) continue;
           const emptyLon = norm(pts[k].lon + 180);
-          add('tsquare', [i, j, k], { apex: pts[k], modality: sameModality([i, j, k]), empty: { lon: emptyLon, house: houseAt(emptyLon, inp.A), filled: filler(emptyLon) } });
+          add('tsquare', [i, j, k], { apex: pts[k], modality: sameModality([i, j, k]), empty: { lon: emptyLon, house: houseAt(emptyLon, inp.A), filled: filler(emptyLon, pts[k]) } });
         }
       // Yod: sextile i–j, apex k quincunx both
       if (is(i, j, 'sextile'))
@@ -182,33 +199,54 @@ export function findPatterns(inp: PatternInput): Pattern[] {
   // (e.g. two yods whose bases differ only by Mercury vs the Ascendant sitting together)
   const merged: Pattern[] = [];
   for (const p of found.values()) {
-    const twin = p.type === 'stellium' ? undefined : merged.find((q) => q.type === p.type && canMerge(q, p));
+    const twin = p.type === 'stellium' ? undefined : merged.find((q) => q.type === p.type && canMerge(q, p, corner));
     if (!twin) { merged.push({ ...p, members: [...p.members] }); continue; }
     for (const m of p.members) if (!twin.members.some((x) => x.id === m.id && x.who === m.who)) twin.members.push(m);
     twin.key += '+' + p.key;
   }
 
+  // the same shape seen through the other end of an axis (a T-square with the AC at its apex, and one with the DC) is one shape:
+  // keep the copy with the most Ascendant / Midheaven / North Node ends
+  const shapeKey = (p: Pattern) => `${p.type}:${p.members.map((m) => `${m.who}${axisKey(m.id)}`).sort().join(',')}`;
+  const primary = (p: Pattern) => p.members.filter((m) => axisKey(m.id) === m.id).length;
+  const byShape = new Map<string, Pattern>();
+  for (const p of merged) { const k = shapeKey(p), had = byShape.get(k); if (!had || primary(p) > primary(had)) byShape.set(k, p); }
+
   // report the biggest shape only
-  const all = merged;
+  const all = [...byShape.values()];
   // compared through the axes: a T-square whose apex is the Midheaven sits inside a grand cross
   // that holds the IC instead, since the IC fills its empty point
-  const AX: Partial<Record<BodyId, BodyId>> = { DC: 'ASC', IC: 'MC', SouthNode: 'NorthNode' };
-  const ids = (p: Pattern) => new Set(p.members.map((m) => `${m.who}${AX[m.id] ?? m.id}`));
-  // a point riding along with a conjunct partner (merged in above) doesn't make a shape new either
-  const inside = (small: Pattern, big: Pattern) => small.members.every((m) => ids(big).has(`${m.who}${AX[m.id] ?? m.id}`)
-    || big.members.some((b) => b.who === m.who && sep(b.lon, m.lon) <= 8));
+  const ids = (p: Pattern) => new Set(p.members.map((m) => `${m.who}${axisKey(m.id)}`));
+  // a point sharing a corner with a conjunct partner doesn't make a shape new either
+  const inside = (small: Pattern, big: Pattern) => small.members.every((m) => ids(big).has(`${m.who}${axisKey(m.id)}`)
+    || big.members.some((b) => sep(b.lon, m.lon) <= corner));
   return all.filter((p) => {
     if (p.type === 'tsquare') return !all.some((q) => q.type === 'grandcross' && inside(p, q));
     if (p.type === 'grandtrine') return !all.some((q) => q.type === 'kite' && inside(p, q));
     return true;
-  }).sort((a, b) => ORDER.indexOf(a.type) - ORDER.indexOf(b.type));
+  }).map((p) => (p.type === 'stellium' ? p : { ...p, corners: cornersOf(p, corner) }))
+    .sort((a, b) => ORDER.indexOf(a.type) - ORDER.indexOf(b.type));
 }
 
-function canMerge(a: Pattern, b: Pattern) {
+/** A pattern's corners, one point each unless conjunct points share one. */
+export const cornersOfPattern = (p: Pattern): Member[][] => p.corners ?? p.members.map((m) => [m]);
+
+/** Group a pattern's points into corners: points within the corner orb of each other share one. */
+function cornersOf(p: Pattern, orb: number): Member[][] {
+  const out: Member[][] = [];
+  for (const m of p.members) {
+    const c = out.find((g) => g.some((x) => sep(x.lon, m.lon) <= orb));
+    if (c) c.push(m); else out.push([m]);
+  }
+  // the apex's corner first, then around the zodiac
+  return out.sort((x, y) => +y.includes(p.apex!) - +x.includes(p.apex!) || x[0].lon - y[0].lon);
+}
+
+function canMerge(a: Pattern, b: Pattern, orb: number) {
   const tag = (m: Member) => `${m.who}${m.id}`;
   const onlyA = a.members.filter((m) => !b.members.some((x) => tag(x) === tag(m)));
   const onlyB = b.members.filter((m) => !a.members.some((x) => tag(x) === tag(m)));
-  return onlyB.length === 1 && onlyA.length >= 1 && onlyA.some((m) => sep(m.lon, onlyB[0].lon) <= 8);
+  return onlyB.length === 1 && onlyA.length >= 1 && onlyA.some((m) => sep(m.lon, onlyB[0].lon) <= orb);
 }
 
 const ORDER: PatternType[] = ['grandcross', 'tsquare', 'kite', 'grandtrine', 'mysticrectangle', 'yod', 'stellium'];
@@ -221,26 +259,32 @@ function houseAt(lon: number, c: ComputedChart): number {
   return 1;
 }
 
-/** Synastry: a planet aspected by three or more of the other person's planets.
- *  Only close major aspects count (orb 4° or less), or every Sun would qualify. */
-export function findStacks(aspects: Aspect[], A: ComputedChart, B: ComputedChart): Stack[] {
-  const major = aspects.filter((a) => ['conjunction', 'opposition', 'square', 'trine', 'sextile'].includes(a.type) && a.orb <= 4);
+/** Contacts stacking on one point in synastry: the aspects that count, and whose they are. */
+export function findStacks(aspects: Aspect[], A: ComputedChart, B: ComputedChart, orb = 4, min = 3): Stack[] {
+  // only close major aspects count, or every Sun would qualify
+  const major = aspects.filter((a) => ['conjunction', 'opposition', 'square', 'trine', 'sextile'].includes(a.type) && a.orb <= orb);
   const m = (c: ComputedChart, id: BodyId, who: 'A' | 'B'): Member => { const p = c.points.find((x) => x.id === id)!; return { id, who, lon: p.lon, house: p.house }; };
   const out: Stack[] = [];
   for (const who of ['A', 'B'] as const) {
-    // an angle and its opposite angle are one axis: count it once, whether it gives or receives
-    const AX: Partial<Record<BodyId, BodyId>> = { DC: 'ASC', IC: 'MC', SouthNode: 'NorthNode' };
-    const groups = new Map<BodyId, BodyId[]>();
+    // an axis (AC–DC, MC–IC, the nodes) is one target and one source: each pair is counted once, by its tightest aspect
+    const groups = new Map<BodyId, Map<BodyId, Aspect>>();
     for (const a of major) {
       const target = who === 'A' ? a.a : a.b, src = who === 'A' ? a.b : a.a;
-      const t = AX[target] ?? target, s = AX[src] ?? src;
-      const have = groups.get(t) ?? [];
-      const i = have.findIndex((x) => (AX[x] ?? x) === s);
-      if (i < 0) groups.set(t, [...have, src]);
-      else { if (!AX[src]) have[i] = src; groups.set(t, have); } // name the axis by its Ascendant/Midheaven end
+      const g = groups.get(axisKey(target)) ?? new Map<BodyId, Aspect>();
+      const had = g.get(axisKey(src));
+      // tightest wins; a tie (an axis's two ends) goes to the Ascendant / Midheaven / North Node end
+      const ends = (x: Aspect) => +(axisKey(x.a) === x.a) + +(axisKey(x.b) === x.b);
+      if (!had || a.orb < had.orb - 1e-6 || (Math.abs(a.orb - had.orb) <= 1e-6 && ends(a) > ends(had))) g.set(axisKey(src), a);
+      groups.set(axisKey(target), g);
     }
-    for (const [t, srcs] of groups) if (srcs.length >= 3)
-      out.push({ target: m(who === 'A' ? A : B, t, who), from: srcs.map((s) => m(who === 'A' ? B : A, s, who === 'A' ? 'B' : 'A')) });
+    for (const [t, g] of groups) {
+      if (g.size < min) continue;
+      const via = [...g.values()].sort((x, y) => x.orb - y.orb);
+      // name the target by the end the counted aspects reach most
+      const ends = via.map((a) => (who === 'A' ? a.a : a.b));
+      const end = ends.filter((e) => e === t).length >= ends.length / 2 ? t : ends.find((e) => e !== t)!;
+      out.push({ target: m(who === 'A' ? A : B, end, who), from: via.map((a) => m(who === 'A' ? B : A, who === 'A' ? a.b : a.a, who === 'A' ? 'B' : 'A')), via });
+    }
   }
   return out.sort((x, y) => y.from.length - x.from.length);
 }
