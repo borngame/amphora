@@ -10,6 +10,8 @@ Use made-up names instead (Alex, Sam, and so on). Describe test charts by
 what they are ("a 1993 synastry pair", "a chart with Uranus conjunct Neptune"),
 never by whose they are. Birth details of real people never go in the repo either.
 
+Published authors and famous people are fine: citing an astrologer's book in a comment, for example.
+
 ## Workflow
 
 - Every change goes in through a pull request; never push to `main`.

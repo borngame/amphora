@@ -1,5 +1,5 @@
 import type { Aspect, BodyId, ComputedChart, SavedChart } from '../astro/types';
-import { collapseMirrors } from '../astro/axes';
+import { AXIS_NAME, axisKey, collapseMirrors, mirrorKey } from '../astro/axes';
 import { ASPECT_INFO, HOUSES, POINTS, SIGNS, type Element, type Modality } from '../data/meanings';
 import { fmtDeg } from '../astro/interpret';
 import { houseOf, norm } from '../astro/ephemeris';
@@ -126,31 +126,24 @@ export function aspectProfile(aspects: Aspect[]): AspectProfile {
   return { counts, notes };
 }
 
-/** The Descendant and IC sit exactly opposite the Ascendant and Midheaven, so their aspects only mirror those. */
-const MIRROR: Partial<Record<BodyId, BodyId>> = { DC: 'ASC', IC: 'MC' };
-const AXIS: Partial<Record<BodyId, string>> = { ASC: 'AC–DC axis', MC: 'MC–IC axis' };
-const axisOf = (id: BodyId) => MIRROR[id] ?? id;
 type Line = { a: Aspect; axisA: boolean; axisB: boolean };
 /**
- * One line per contact: an aspect to an angle and the matching one to its opposite angle
- * (Midheaven square X and IC square X) collapse into one line for the whole axis.
+ * One line per contact, the same way the wheel draws them: an aspect to one end of an axis (AC–DC, MC–IC,
+ * the nodes) and its mirror at the other end share one line. The line is the one collapseMirrors keeps on Auto:
+ * a conjunction to the end it sits on, otherwise the Ascendant, Midheaven or North Node end, then the tighter orb.
+ * Exports always use Auto: "Draw to" is a choice about the wheel, and a conjunction reads best as a conjunction.
  * `unordered` for one chart's own aspects, where the two ends can come in either order.
  */
 function collapseAxes(list: Aspect[], unordered = false): Line[] {
-  const groups = new Map<string, Aspect[]>();
-  for (const a of list) {
-    let k1: string = axisOf(a.a), k2: string = axisOf(a.b);
-    if (unordered && k1 > k2) [k1, k2] = [k2, k1];
-    const k = `${k1}|${k2}`;
-    groups.set(k, [...(groups.get(k) ?? []), a]);
-  }
+  const cross = !unordered, groups = new Map<string, Aspect[]>();
+  for (const a of list) { const k = mirrorKey(a, cross); groups.set(k, [...(groups.get(k) ?? []), a]); }
   const out: Line[] = [];
   for (const g of groups.values()) {
-    // name the Ascendant/Midheaven end where one exists
-    const rep = [...g].sort((x, y) => (+(x.a in MIRROR) + +(x.b in MIRROR)) - (+(y.a in MIRROR) + +(y.b in MIRROR)) || x.orb - y.orb)[0];
-    const ends = (side: 'a' | 'b') => new Set(g.flatMap((x) => (unordered ? [x.a, x.b] : [x[side]])));
-    const many = (id: BodyId) => g.length > 1 && !!AXIS[axisOf(id)] && ends(unordered ? 'a' : (rep.a === id ? 'a' : 'b')).size > 1;
-    out.push({ a: rep, axisA: many(rep.a), axisB: many(rep.b) });
+    const rep = collapseMirrors(g, cross)[0];
+    // which ends of this point's axis the group reaches; both means the line stands for the axis
+    const ends = (id: BodyId, side: 'a' | 'b') => new Set(g.flatMap((x) => (unordered ? [x.a, x.b] : [x[side]])).filter((e) => axisKey(e) === axisKey(id)));
+    const many = (id: BodyId, side: 'a' | 'b') => !!AXIS_NAME[axisKey(id)] && ends(id, side).size > 1;
+    out.push({ a: rep, axisA: many(rep.a, 'a'), axisB: many(rep.b, 'b') });
   }
   // keep the list's own order (tightest first)
   return out.sort((x, y) => list.indexOf(x.a) - list.indexOf(y.a));
@@ -159,8 +152,10 @@ function collapseAxes(list: Aspect[], unordered = false): Line[] {
 const aspLine = (a: Aspect, nameA?: string, nameB?: string, axis?: { axisA: boolean; axisB: boolean }) => {
   const n1 = `${nameA ? nameA + "'s " : ''}${POINTS[a.a].name}`, n2 = `${nameB ? nameB + "'s " : ''}${POINTS[a.b].name}`;
   const notes = [`orb ${a.orb.toFixed(1)}°`];
-  const axes = [axis?.axisA && AXIS[axisOf(a.a)], axis?.axisB && AXIS[axisOf(a.b)]].filter(Boolean);
-  if (axes.length) notes.push(`stands for the whole ${axes.join(' and the ')}`);
+  const xa = axis?.axisA ? AXIS_NAME[axisKey(a.a)] : undefined, xb = axis?.axisB ? AXIS_NAME[axisKey(a.b)] : undefined;
+  // two nodal axes (or two MC–IC axes) in synastry: say whose is whose
+  if (xa && xb && xa === xb && nameA && nameB) notes.push(`stands for ${nameA}'s whole ${xa} and ${nameB}'s whole ${xb}`);
+  else { const axes = [xa, xb].filter(Boolean); if (axes.length) notes.push(`stands for the whole ${axes.join(' and the ')}`); }
   if (a.applying != null) notes.push(a.applying ? 'applying' : 'separating');
   if (a.acts) notes.push(`${a.acts === 'a' ? n1 : n2} acts on ${a.acts === 'a' ? n2 : n1}`);
   return `- ${n1} ${ASPECT_INFO[a.type].name.toLowerCase()} ${n2} (${notes.join('; ')})`;
@@ -301,7 +296,7 @@ export function comparisonMarkdown(kind: 'synastry' | 'transits', A: SavedChart,
 const READING_RULES = `How to read the lists:
 - Weigh contacts by orb, using the orb limits at the top of the export. Within about 1° is strong; near the limit is faint but still real.
 - Before saying two points have no contact, check the whole list, wide orbs included. If the only contacts are wide, say "some, but loose" rather than "none".
-- Angles: when an aspect to the Ascendant and the matching one to the Descendant are both within orb (or the Midheaven and the IC), they share one line marked as standing for the whole axis, so count it once. An angle aspect whose mirror would be out of orb is listed alone, under its own name.
+- Axes: the Ascendant and Descendant, the Midheaven and IC, and the North and South Nodes are each one axis. When a point aspects both ends, the export lists it once, marked as standing for the whole axis; count it once. A conjunction is listed under the end it sits on (a conjunction to the Descendant is also an opposition to the Ascendant). An aspect whose mirror would be out of orb is listed alone, under its own name.
 - Black Moon Lilith and the nodes are points, not planets: mention them, but don't let them outweigh the Sun, Moon and planets.
 - Uranus, Neptune and Pluto stay in one sign for years, so their signs (and their aspects to each other) describe a generation. Read them through their houses and their contacts with the Sun, Moon, Ascendant and personal planets.
 - The 4th and 10th houses (and the IC and MC) describe the parents as the person experienced them, not as they were. The 10th usually fits the parent who shaped them and prepared them for the world, the 4th the one who was harder to see or know. Do not assign mother or father by default; if the person says which fits, go with that.
