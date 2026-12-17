@@ -1,9 +1,9 @@
 /**
  * Intensity visualizer: a 0..1 strength for every point and aspect on the wheel.
- * Weights: personal points and tight orbs count most. Rarity: how unusual it is among real births.
+ * Weights: personal points, tight orbs and major aspects count most. Rarity: how unusual it is among real births.
  * Both: the average of the two.
  */
-import type { Aspect, BodyId, OrbMode, Point } from '../astro/types';
+import type { Aspect, AspectId, BodyId, OrbMode, Point } from '../astro/types';
 import { ORB_SCALE, aspectDef } from '../astro/aspects';
 import { aspectOdds, placementOdds, rarityLevel, type RarityData } from './rarity';
 
@@ -12,6 +12,14 @@ export interface Intensity { point: (id: BodyId, who: 'A' | 'B') => number; aspe
 /** Same scale as the weighted element balance */
 const WEIGHT: Partial<Record<BodyId, number>> = { Sun: 3, Moon: 3, ASC: 3, Mercury: 2, Venus: 2, Mars: 2, MC: 2, DC: 2, IC: 2 };
 const w = (id: BodyId) => ((WEIGHT[id] ?? 1) - 1) / 2; // 0..1
+/**
+ * How much an aspect type weighs. Majors in full; minor aspects less, because their small orbs make almost any
+ * of them "tight" against its own limit. Modern practice weighs a minor aspect mainly when it is near-exact and
+ * joins personal points, and this keeps such a one in the upper half: below tight majors, above wide ones.
+ * The quincunx is the minor aspect given most weight, so it sits between.
+ */
+export const TYPE_WEIGHT: Partial<Record<AspectId, number>> = { quincunx: 0.8 };
+const typeWeight = (t: AspectId) => (aspectDef(t).major ? 1 : TYPE_WEIGHT[t] ?? 0.65);
 
 interface Input {
   kind: 'weights' | 'rarity' | 'both';
@@ -36,7 +44,7 @@ export function computeIntensity(inp: Input): Intensity {
   for (const a of inp.aspects) {
     const allowed = aspectDef(a.type).orb * ORB_SCALE[inp.orbMode] * inp.orbScale;
     const tight = Math.max(0, Math.min(1, 1 - a.orb / Math.max(0.1, allowed)));
-    wAsp.set(a.id, 0.55 * tight + 0.45 * (w(a.a) + w(a.b)) / 2);
+    wAsp.set(a.id, typeWeight(a.type) * (0.55 * tight + 0.45 * (w(a.a) + w(a.b)) / 2));
   }
   inp.pointsA.forEach((p) => wPt.set(key(p.id, 'A'), w(p.id)));
   inp.pointsB?.forEach((p) => wPt.set(key(p.id, 'B'), w(p.id)));

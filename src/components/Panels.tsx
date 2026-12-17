@@ -206,19 +206,24 @@ export function SettingsPanel({ s, set }: { s: Settings; set: (p: Partial<Settin
           <p className="note">In synastry, a contact is an echo when the other person's planet sits within this many degrees of your own copy of it, so it just repeats an aspect one of you was born with. People born close together share their slow planets and make lots of these. Echoes never count towards the pair's patterns or repeated contacts. Only Hide is a filter: Dim still draws them.</p>
         </Sec>
         <div className="set-group"><h4>Patterns</h4><p>Groups aspects into shapes. Never adds or hides an aspect on the wheel.</p></div>
-      <Sec title="Pattern detection" hint={[s.patternAngles && 'angles', s.patternPoints && 'nodes & Lilith'].filter(Boolean).join(', ') || 'planets only'}>
+      <Sec title="Pattern detection" hint={[s.patternAngles && 'angles', s.patternPoints && 'nodes & Lilith', s.patternMinors && 'minor shapes'].filter(Boolean).join(', ') || 'planets only'}>
         <p className="note orb-lead">What can form shapes. Planets always count; some astrologers leave out the rest.</p>
         <div className="togs">
           <Toggle label="Angles" on={s.patternAngles} onChange={(v) => set({ patternAngles: v })} />
           <Toggle label="Nodes & Lilith" on={s.patternPoints} onChange={(v) => set({ patternPoints: v })} />
         </div>
+        <div className="togs">
+          <Toggle label="Minor-aspect shapes" on={s.patternMinors} onChange={(v) => set({ patternMinors: v })} />
+        </div>
+        {s.patternMinors && <p className="note">Thor's Hammer needs sesquiquadrates switched on, and the Boomerang semi-sextiles.</p>}
         <p className="note">Points within {{ tight: '3.6°', standard: '6°', wide: '7.8°' }[s.orbMode]} of each other share a corner, shown as "Sun + Mercury". Pattern orbs follow your Orbs setting.</p>
       </Sec>
-      <Sec title="Repeated contacts" hint={`${s.stackOrb}° · ${s.stackMin}+`}>
+      <Sec title="Repeated contacts" hint={`${s.stackOrb}° · ${s.stackMin}+${s.stackMinors ? ' · minors' : ''}`}>
         <p className="note orb-lead">Synastry: a point is "a main thread" when enough of the other person's points reach it closely.</p>
         <div className="echo-gap"><span>Within</span><Seg value={String(s.stackOrb)} onChange={(v) => set({ stackOrb: Number(v) })} options={[['3', '3°'], ['4', '4°'], ['5', '5°']]} /></div>
         <div className="echo-gap"><span>Needs</span><Seg value={String(s.stackMin)} onChange={(v) => set({ stackMin: Number(v) })} options={[['3', '3 contacts'], ['4', '4 contacts']]} /></div>
-        <p className="note">Major aspects only. Each axis counts once; echoes never count.</p>
+        <div className="togs"><Toggle label="Count minor aspects within 1°" on={s.stackMinors} onChange={(v) => set({ stackMinors: v })} /></div>
+        <p className="note">{s.stackMinors ? 'Major aspects, plus minor ones within 1°.' : 'Major aspects only.'} Each axis counts once; echoes never count.</p>
       </Sec>
       </>}
       {tab === 'advanced' && <>
@@ -863,7 +868,7 @@ export function AspectsModal({ aspects, total, hiddenBy, nameA, nameB, whoA, who
                 <button key={a.id} className={`as-row ${a.echo ? 'echo' : ''}`} onClick={() => onSelect({ kind: 'aspect', id: a.id })}>
                   {!d && glyph(a.type)}
                   <span className="as-t"><span className="as-a">{whoA && <span className="as-who">{whoA} </span>}{shortName(a.a)}</span> {ASPECT_INFO[a.type].name.toLowerCase()} <span className={nameB ? 'as-b' : 'as-a'}>{whoB && <span className="as-who">{whoB} </span>}{shortName(a.b)}</span>{a.echo ? <span className="as-e"> · echo</span> : null}</span>
-                  {sort === 'weight' && <span className="as-w" title={`Weight ${Math.round(wOf.get(a.id)! * 100)} of 100: personal points and tight orbs weigh most`}><span style={{ width: `${Math.round(wOf.get(a.id)! * 100)}%` }} /></span>}
+                  {sort === 'weight' && <span className="as-w" title={`Weight ${Math.round(wOf.get(a.id)! * 100)} of 100: personal points, tight orbs and major aspects weigh most`}><span style={{ width: `${Math.round(wOf.get(a.id)! * 100)}%` }} /></span>}
                   {odds && <span className={`as-r ${o && rarityLevel(o, 'aspect') > 0.5 ? 'rare' : ''}`} title={o ? `${o.what}${o.generational ? '. Shared by everyone born around then.' : ''}` : undefined}>{o ? oneIn(o.p).replace(/^about /, '') + (o.generational ? ' · gen.' : '') : '–'}</span>}
                   {!hideOrbs && <span className="as-o">{a.orb.toFixed(1)}°</span>}
                 </button>

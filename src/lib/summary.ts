@@ -307,7 +307,7 @@ ${TIME_RULE}
 `;
 
 /** The synastry prompt has to describe the export it sits on: echoes listed separately, or left out. */
-export const synastryPrompt = (echoesListed: boolean, stackOrb = 4, stackMin = 3) => `You are an experienced, plain-spoken astrologer. Below is a synastry comparison between two birth charts (tropical zodiac). Explain the relationship dynamics: the strongest connections and tensions (tightest orbs first), the house overlays (where each person lands in the other's chart), and what this pairing is good at and where it needs work. Write for someone who isn't an astrologer: lead with what each contact means, and name the aspect behind it without listing them all or reciting orbs.
+export const synastryPrompt = (echoesListed: boolean, stackOrb = 4, stackMin = 3, stackMinors = false) => `You are an experienced, plain-spoken astrologer. Below is a synastry comparison between two birth charts (tropical zodiac). Explain the relationship dynamics: the strongest connections and tensions (tightest orbs first), the house overlays (where each person lands in the other's chart), and what this pairing is good at and where it needs work. Write for someone who isn't an astrologer: lead with what each contact means, and name the aspect behind it without listing them all or reciting orbs.
 
 ${echoesListed
     ? 'The export lists "echoes" separately: contacts that only exist because both people have a planet in nearly the same place, so they repeat an aspect one person already has in their own chart. Treat them as background, not as connections specific to this pair, and don\'t rank them alongside the real cross-aspects. The aspect patterns and repeated contacts already leave echoes out.'
@@ -317,7 +317,7 @@ Some real contacts are still shared with anyone born near either person: slow pl
 
 ${READING_RULES}
 
-"Points receiving repeated contacts" counts close major aspects only (conjunction, opposition, square, trine, sextile within ${stackOrb}°) and lists a point once ${stackMin === 3 ? 'three' : 'four'} or more of the other person's points reach it. Each axis (AC–DC, MC–IC, the nodes) counts once. Points joined with "+" in a pattern are conjunct and share one corner.
+"Points receiving repeated contacts" counts close major aspects (conjunction, opposition, square, trine, sextile within ${stackOrb}°)${stackMinors ? ' and near-exact minor aspects (within 1°)' : ' only'} and lists a point once ${stackMin === 3 ? 'three' : 'four'} or more of the other person's points reach it. Each axis (AC–DC, MC–IC, the nodes) counts once. Points joined with "+" in a pattern are conjunct and share one corner.
 
 ${TIME_RULE} Both charts can have these notes.
 

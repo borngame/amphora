@@ -30,8 +30,8 @@ export const BUILT_IN: BuiltInPreset[] = [
   },
   {
     id: 'builtin-wide', name: 'Wide',
-    description: 'Everything: every point visible, every aspect on with wide orbs, echoes shown, aspects drawn to both ends of each axis, and the nodes and Lilith allowed into patterns. Useful for checking whether a contact exists at all.',
-    settings: { ...DEFAULTS, planets: allPoints, aspects: allAspects, orbMode: 'wide', echoes: 'show', mirrors: true, patternPoints: true },
+    description: 'Everything: every point visible, every aspect on with wide orbs, echoes shown, aspects drawn to both ends of each axis, the nodes, Lilith and minor aspects allowed into patterns, and tight minor aspects counted in repeated contacts. Useful for checking whether a contact exists at all.',
+    settings: { ...DEFAULTS, planets: allPoints, aspects: allAspects, orbMode: 'wide', echoes: 'show', mirrors: true, patternPoints: true, patternMinors: true, stackMinors: true },
   },
 ];
 
@@ -42,8 +42,8 @@ export const isBuiltInName = (name: string) => BUILT_IN.some((b) => b.name.toLow
 const LABEL: Partial<Record<keyof Settings, string>> = {
   orbMode: 'Orbs', aspectPlanets: 'Planet filter', echoes: 'Synastry echoes', echoOrb: 'Echoes shared within', intensity: 'Intensity visualizer',
   intensityCut: 'Weaker aspects', mirrors: 'Mirrored aspects', aspectsToAcAxis: 'Aspects to the AC–DC axis', aspectsToMcAxis: 'Aspects to the MC–IC axis',
-  aspectsToNodes: 'Aspects to the nodes', patternAngles: 'Patterns include angles', patternPoints: 'Patterns include nodes & Lilith',
-  stackOrb: 'Repeated contacts within', stackMin: 'Repeated contacts need', showDecans: 'Decans', showDegrees: 'Degree labels', decanSystem: 'Decan rulers',
+  aspectsToNodes: 'Aspects to the nodes', patternAngles: 'Patterns include angles', patternPoints: 'Patterns include nodes & Lilith', patternMinors: 'Minor-aspect patterns',
+  stackOrb: 'Repeated contacts within', stackMin: 'Repeated contacts need', stackMinors: 'Repeated contacts count tight minor aspects', showDecans: 'Decans', showDegrees: 'Degree labels', decanSystem: 'Decan rulers',
   houseSystem: 'House system', detail: 'Wheel view', exportAll: 'Export only filtered aspects', balance: 'Element balance',
 };
 const VALUE: Record<string, string> = {

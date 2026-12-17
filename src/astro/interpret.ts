@@ -42,6 +42,8 @@ export interface Ctx {
   stacks?: Stack[];
   /** how close a contact must be to count towards a main thread */
   stackOrb?: number;
+  /** tight minor aspects count towards repeated contacts */
+  stackMinors?: boolean;
   /** birth-frequency tables (loaded lazily); latitudes for the Ascendant's odds */
   rarity?: RarityData; latA?: number; latB?: number;
 }
@@ -233,9 +235,9 @@ export function explainPoint(sel: { id: BodyId; who: 'A' | 'B' }, ctx: Ctx): Exp
   const item = (a: Aspect) => aspectItem(a, ctx, p.id, sel.who);
   if (stack) {
     const orbText = `${ctx.stackOrb ?? 4}°`;
-    sections.push({ label: 'A main thread', tone: 'aspect', text: `${stack.via.length} of ${otherName}'s points reach this ${info.name} closely (a conjunction, opposition, square, trine or sextile within ${orbText}). That makes it one of the threads the relationship keeps coming back to: ${poss(info.noun, ctx, owner)} keeps getting switched on.`, items: counted.map(item) });
+    sections.push({ label: 'A main thread', tone: 'aspect', text: `${stack.via.length} of ${otherName}'s points reach this ${info.name} closely (a conjunction, opposition, square, trine or sextile within ${orbText}${ctx.stackMinors ? ', or a minor aspect within 1°' : ''}). That makes it one of the threads the relationship keeps coming back to: ${poss(info.noun, ctx, owner)} keeps getting switched on.`, items: counted.map(item) });
   }
-  if (rest.length) sections.push({ label: stack ? 'Other contacts' : ctx.transit ? 'Transits it is receiving' : ctx.B ? 'Contacts with the other chart' : 'Aspects', tone: 'aspect', text: stack ? 'Wider, or minor aspects: real, but not part of the thread.' : '', items: rest.map(item) });
+  if (rest.length) sections.push({ label: stack ? 'Other contacts' : ctx.transit ? 'Transits it is receiving' : ctx.B ? 'Contacts with the other chart' : 'Aspects', tone: 'aspect', text: stack ? (ctx.stackMinors ? 'Wider aspects, or minor ones over 1°: real, but not part of the thread.' : 'Wider, or minor aspects: real, but not part of the thread.') : '', items: rest.map(item) });
   if (echoes.length) sections.push({ label: 'Echoes', tone: 'aspect', text: 'These only repeat an aspect one of you was born with, because you share a planet position. Background, not the pair.', items: echoes.map((a) => item(a).replace(/ · echo$/, '')) });
   const odds = rarityOn(ctx) ? placementOdds(ctx.rarity!, p.id, si, sel.who === 'B' ? ctx.latB : ctx.latA) : null;
   if (odds) sections.push({ label: 'How common', text: oddsSentence(odds, ctx.rarity!.window) });
@@ -458,7 +460,7 @@ export function explainHouse(n: number, ctx: Ctx): Explanation {
   return { title: `${ord(n)} house`, glyph: String(n), subtitle: h.keywords, sections };
 }
 
-const FOCAL: Partial<Record<Pattern['type'], string>> = { tsquare: 'apex', yod: 'apex', kite: 'tail' };
+const FOCAL: Partial<Record<Pattern['type'], string>> = { tsquare: 'apex', yod: 'apex', kite: 'tail', thorshammer: 'apex', boomerang: 'apex' };
 const aOrAn = (w: string) => (/^[aeiou]/i.test(w) ? 'An' : 'A');
 const listJoin = (xs: string[]) => (xs.length < 3 ? xs.join(' and ') : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`);
 /** a pattern member as a link, with its owner in synastry */
