@@ -420,6 +420,7 @@ details.set[open] > summary .chev { transform: rotate(-135deg); margin-bottom: -
 .count-btn:hover, .count-btn.on { color: var(--ink); border-color: var(--line); text-decoration: none; }
 .asp-sum .as-counts { display: flex; flex-wrap: wrap; gap: 6px 14px; margin: 10px 0 4px; font-size: 13px; color: var(--dim); }
 .asp-sum .as-counts .g, .asp-sum .as-h .g { margin-right: 6px; }
+.asp-sum .as-extra { margin: 2px 0 0; }
 .asp-sum .as-h { display: flex; align-items: center; margin: 18px 0 4px; font-size: 13px; font-weight: 600; color: var(--ink); }
 .asp-sum .as-h .n { margin-left: 8px; color: var(--dim); font-weight: 400; }
 .as-row { display: flex; align-items: center; gap: 10px; width: 100%; text-align: left; background: none; border: 0; border-radius: 8px; padding: 7px 8px; min-height: 36px; color: var(--dim); font-size: 14px; }
