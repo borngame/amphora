@@ -1,4 +1,5 @@
 import type { Aspect, BodyId, ComputedChart, SavedChart } from '../astro/types';
+import { AXIS_NAME, axisKey, collapseMirrors, mirrorKey } from '../astro/axes';
 import { ASPECT_INFO, HOUSES, POINTS, SIGNS, type Element, type Modality } from '../data/meanings';
 import { fmtDeg } from '../astro/interpret';
 import { houseOf, norm } from '../astro/ephemeris';
@@ -14,8 +15,11 @@ export interface Summary {
   placements: { id: BodyId; name: string; pos: string; house: number; retro: boolean }[];
   elements: Record<Element, BodyId[]>;
   modalities: Record<Modality, BodyId[]>;
-  rulers: { house: number; cuspSign: string; ruler: string; rulerSign: string; rulerHouse: number }[];
+  /** coRuler: the modern ruler of Scorpio, Aquarius or Pisces, read alongside the traditional one */
+  rulers: { house: number; cuspSign: string; ruler: string; rulerSign: string; rulerHouse: number; coRuler?: { name: string; sign: string; house: number } }[];
   chartRuler: string;
+  /** the Ascendant sign's modern co-ruler, when it has one */
+  chartCoRuler?: string;
   /** weighted scores: Sun, Moon, Ascendant 3; Mercury, Venus, Mars 2; Jupiter to Pluto 1 */
   elementScore: Record<Element, number>;
   modalityScore: Record<Modality, number>;
@@ -32,11 +36,15 @@ export function buildSummary(c: ComputedChart, noAngles = false, basic = false):
   }
   const rulers = c.cusps.map((cusp, i) => {
     const s = SIGNS[signOf(cusp)], r = c.points.find((p) => p.id === s.ruler)!;
-    return { house: i + 1, cuspSign: s.name, ruler: POINTS[s.ruler].name, rulerSign: SIGNS[signOf(r.lon)].name, rulerHouse: r.house };
+    const co = s.coRuler && c.points.find((p) => p.id === s.coRuler);
+    return {
+      house: i + 1, cuspSign: s.name, ruler: POINTS[s.ruler].name, rulerSign: SIGNS[signOf(r.lon)].name, rulerHouse: r.house,
+      ...(co ? { coRuler: { name: POINTS[co.id].name, sign: SIGNS[signOf(co.lon)].name, house: co.house } } : {}),
+    };
   });
   return {
     placements: c.points.filter((p) => !(noAngles && isAngle(p.id)) && p.id !== 'DC' && p.id !== 'IC') /* DC and IC are just AC and MC turned around */.map((p) => ({ id: p.id, name: POINTS[p.id].name, pos: fmtDeg(p.lon), house: p.house, retro: p.retro })),
-    elements, modalities, rulers, chartRuler: rulers[0].ruler,
+    elements, modalities, rulers, chartRuler: rulers[0].ruler, chartCoRuler: rulers[0].coRuler?.name,
     ...balance(elements, modalities, basic),
   };
 }
@@ -46,19 +54,19 @@ export function buildSummary(c: ComputedChart, noAngles = false, basic = false):
  * slow outer planets, which whole generations share. */
 export const BALANCE_WEIGHT: Partial<Record<BodyId, number>> = { Sun: 3, Moon: 3, ASC: 3, Mercury: 2, Venus: 2, Mars: 2, Jupiter: 1, Saturn: 1, Uranus: 1, Neptune: 1, Pluto: 1 };
 const ELEMENT_STRONG: Record<Element, string> = {
-  Fire: 'Fire leads: spontaneous, assertive and quick to act, and quick to burn out.',
-  Earth: "Earth leads: practical, steady and focused on what is real and useful.",
-  Air: 'Air leads: thinking, talking and connecting; a lot of life is lived in ideas.',
-  Water: 'Water leads: feeling comes first; intuitive, and deeply affected by other people.',
+  Fire: 'Fire leads: spontaneous, confident and quick to act; the risks are burning out and running over quieter people.',
+  Earth: 'Earth leads: practical, patient and focused on what is real and useful; the risks are narrowness and measuring self-worth by output.',
+  Air: 'Air leads: thinking, talking and connecting, and a lot of life is lived in ideas; the risks are thinking instead of acting, and frayed nerves.',
+  Water: 'Water leads: feeling comes first; intuitive and deeply affected by other people, and easily swamped without good boundaries.',
 };
 const ELEMENT_WEAK: Record<Element, string> = {
-  Fire: 'Little Fire: drive and spontaneity may need to be kindled on purpose.',
-  Earth: 'Little Earth: routine and practical follow-through may take conscious effort.',
-  Air: 'Little Air: stepping back to think it over, or talking it out, may not come naturally.',
-  Water: 'Little Water: feelings may be kept at arm\'s length, or be hard to put a name to.',
+  Fire: 'Little Fire: confidence, enthusiasm and faith that things will work out may need to be kindled on purpose, and setbacks can linger. A strong Sun or Mars makes up for some of it.',
+  Earth: 'Little Earth: practical limits, routine and the needs of the body are easy to ignore until they force themselves on you. A strong Saturn makes up for some of it.',
+  Air: 'Little Air: stepping back to see yourself from outside is hard, and the gap is rarely noticed from the inside. A strong Mercury makes up for some of it.',
+  Water: 'Little Water: feelings may be kept at arm\'s length or be hard to put a name to, while still steering things from underneath.',
 };
 const MODALITY_STRONG: Record<Modality, string> = {
-  Cardinal: 'Mostly cardinal: a starter who likes to get things moving.',
+  Cardinal: 'Mostly cardinal: a starter who likes to get things moving, and may leave others to finish them.',
   Fixed: 'Mostly fixed: a sustainer; loyal and persistent, and slow to change course.',
   Mutable: 'Mostly mutable: adaptable and flexible, and easily scattered.',
 };
@@ -87,7 +95,7 @@ function balance(elements: Record<Element, BodyId[]>, modalities: Record<Modalit
 const MAJOR: Aspect['type'][] = ['conjunction', 'sextile', 'square', 'trine', 'opposition'];
 const ASPECT_STRONG: Partial<Record<Aspect['type'], string>> = {
   conjunction: 'Many conjunctions: energies fuse into strong focus, which can be hard to see from the outside.',
-  sextile: 'Many sextiles: plenty of openings and talent that pay off once they are used.',
+  sextile: 'Many sextiles: lively and easily stimulated by new people and ideas; enthusiasm can flare and fade unless something anchors it.',
   square: 'Many squares: driven by friction; restless and determined, and shaped by obstacles.',
   trine: 'Many trines: a lot comes naturally, so the risk is coasting.',
   opposition: 'Many oppositions: life is worked out through other people; sees both sides, and can waver.',
@@ -95,51 +103,47 @@ const ASPECT_STRONG: Partial<Record<Aspect['type'], string>> = {
 const ASPECT_MISSING: Partial<Record<Aspect['type'], string>> = {
   conjunction: 'No conjunctions: the energies stay separate, so focus is spread rather than single-minded.',
   sextile: 'No sextiles: fewer easy openings; opportunities tend to be made, not found.',
-  square: 'No squares: little inner friction, which can mean less push.',
+  square: 'No squares: little inner friction, which can mean less push; challenge has to come from outside.',
   trine: 'No trines: little feels effortless; strength comes from working at things.',
-  opposition: 'No oppositions: self-reliant, and less shaped by close relationships.',
+  opposition: 'No oppositions: fewer inner tugs of war acted out through other people, and less built-in pressure to see yourself through their eyes.',
 };
 
 export interface AspectProfile { counts: Partial<Record<Aspect['type'], number>>; notes: string[] }
 
 export function aspectProfile(aspects: Aspect[]): AspectProfile {
   const counts: Partial<Record<Aspect['type'], number>> = {};
-  for (const a of aspects) counts[a.type] = (counts[a.type] ?? 0) + 1;
+  // an aspect to one end of an axis (AC–DC, MC–IC, the nodes) and its mirror at the other end are one contact,
+  // counted once, the same way the wheel draws them
+  for (const a of collapseMirrors(aspects, aspects.some((x) => x.cross))) counts[a.type] = (counts[a.type] ?? 0) + 1;
   const majors = MAJOR.reduce((n, t) => n + (counts[t] ?? 0), 0);
   const notes: string[] = [];
   if (majors >= 5) {
-    const top = [...MAJOR].sort((x, y) => (counts[y] ?? 0) - (counts[x] ?? 0))[0];
-    if ((counts[top] ?? 0) / majors >= 0.3) notes.push(ASPECT_STRONG[top]!);
+    const [top, next] = [...MAJOR].sort((x, y) => (counts[y] ?? 0) - (counts[x] ?? 0));
+    // a tie for first place says nothing about which kind dominates
+    if ((counts[top] ?? 0) / majors >= 0.3 && (counts[top] ?? 0) > (counts[next] ?? 0)) notes.push(ASPECT_STRONG[top]!);
     for (const t of MAJOR) if (!counts[t]) notes.push(ASPECT_MISSING[t]!);
   }
   return { counts, notes };
 }
 
-/** The Descendant and IC sit exactly opposite the Ascendant and Midheaven, so their aspects only mirror those. */
-const MIRROR: Partial<Record<BodyId, BodyId>> = { DC: 'ASC', IC: 'MC' };
-const AXIS: Partial<Record<BodyId, string>> = { ASC: 'AC–DC axis', MC: 'MC–IC axis' };
-const axisOf = (id: BodyId) => MIRROR[id] ?? id;
 type Line = { a: Aspect; axisA: boolean; axisB: boolean };
 /**
- * One line per contact: an aspect to an angle and the matching one to its opposite angle
- * (Midheaven square X and IC square X) collapse into one line for the whole axis.
+ * One line per contact, the same way the wheel draws them: an aspect to one end of an axis (AC–DC, MC–IC,
+ * the nodes) and its mirror at the other end share one line. The line is the one collapseMirrors keeps on Auto:
+ * a conjunction to the end it sits on, otherwise the Ascendant, Midheaven or North Node end, then the tighter orb.
+ * Exports always use Auto: "Draw to" is a choice about the wheel, and a conjunction reads best as a conjunction.
  * `unordered` for one chart's own aspects, where the two ends can come in either order.
  */
 function collapseAxes(list: Aspect[], unordered = false): Line[] {
-  const groups = new Map<string, Aspect[]>();
-  for (const a of list) {
-    let k1: string = axisOf(a.a), k2: string = axisOf(a.b);
-    if (unordered && k1 > k2) [k1, k2] = [k2, k1];
-    const k = `${k1}|${k2}`;
-    groups.set(k, [...(groups.get(k) ?? []), a]);
-  }
+  const cross = !unordered, groups = new Map<string, Aspect[]>();
+  for (const a of list) { const k = mirrorKey(a, cross); groups.set(k, [...(groups.get(k) ?? []), a]); }
   const out: Line[] = [];
   for (const g of groups.values()) {
-    // name the Ascendant/Midheaven end where one exists
-    const rep = [...g].sort((x, y) => (+(x.a in MIRROR) + +(x.b in MIRROR)) - (+(y.a in MIRROR) + +(y.b in MIRROR)) || x.orb - y.orb)[0];
-    const ends = (side: 'a' | 'b') => new Set(g.flatMap((x) => (unordered ? [x.a, x.b] : [x[side]])));
-    const many = (id: BodyId) => g.length > 1 && !!AXIS[axisOf(id)] && ends(unordered ? 'a' : (rep.a === id ? 'a' : 'b')).size > 1;
-    out.push({ a: rep, axisA: many(rep.a), axisB: many(rep.b) });
+    const rep = collapseMirrors(g, cross)[0];
+    // which ends of this point's axis the group reaches; both means the line stands for the axis
+    const ends = (id: BodyId, side: 'a' | 'b') => new Set(g.flatMap((x) => (unordered ? [x.a, x.b] : [x[side]])).filter((e) => axisKey(e) === axisKey(id)));
+    const many = (id: BodyId, side: 'a' | 'b') => !!AXIS_NAME[axisKey(id)] && ends(id, side).size > 1;
+    out.push({ a: rep, axisA: many(rep.a, 'a'), axisB: many(rep.b, 'b') });
   }
   // keep the list's own order (tightest first)
   return out.sort((x, y) => list.indexOf(x.a) - list.indexOf(y.a));
@@ -148,8 +152,10 @@ function collapseAxes(list: Aspect[], unordered = false): Line[] {
 const aspLine = (a: Aspect, nameA?: string, nameB?: string, axis?: { axisA: boolean; axisB: boolean }) => {
   const n1 = `${nameA ? nameA + "'s " : ''}${POINTS[a.a].name}`, n2 = `${nameB ? nameB + "'s " : ''}${POINTS[a.b].name}`;
   const notes = [`orb ${a.orb.toFixed(1)}°`];
-  const axes = [axis?.axisA && AXIS[axisOf(a.a)], axis?.axisB && AXIS[axisOf(a.b)]].filter(Boolean);
-  if (axes.length) notes.push(`stands for the whole ${axes.join(' and the ')}`);
+  const xa = axis?.axisA ? AXIS_NAME[axisKey(a.a)] : undefined, xb = axis?.axisB ? AXIS_NAME[axisKey(a.b)] : undefined;
+  // two nodal axes (or two MC–IC axes) in synastry: say whose is whose
+  if (xa && xb && xa === xb && nameA && nameB) notes.push(`stands for ${nameA}'s whole ${xa} and ${nameB}'s whole ${xb}`);
+  else { const axes = [xa, xb].filter(Boolean); if (axes.length) notes.push(`stands for the whole ${axes.join(' and the ')}`); }
   if (a.applying != null) notes.push(a.applying ? 'applying' : 'separating');
   if (a.acts) notes.push(`${a.acts === 'a' ? n1 : n2} acts on ${a.acts === 'a' ? n2 : n1}`);
   return `- ${n1} ${ASPECT_INFO[a.type].name.toLowerCase()} ${n2} (${notes.join('; ')})`;
@@ -188,6 +194,40 @@ function timeSensitivity(c: ComputedChart): string[] {
 }
 
 /**
+ * Planets within 6° of an angle, either side (Arroyo, Handbook ch. 7: a planet that close to the Ascendant
+ * on the 12th-house side acts as a 1st-house planet; Forrest and the Gauquelin data agree that angular
+ * planets dominate). Planets only: the angles and nodes are left out.
+ */
+const ANGULAR_ORB = 6;
+const PLANETS: BodyId[] = ['Sun', 'Moon', 'Mercury', 'Venus', 'Mars', 'Jupiter', 'Saturn', 'Uranus', 'Neptune', 'Pluto'];
+function angularPlanets(c: ComputedChart): string[] {
+  const asc = c.points.find((p) => p.id === 'ASC'), mc = c.points.find((p) => p.id === 'MC');
+  if (!asc || !mc) return [];
+  // each angle, and the house a planet just before it sits in
+  const angles = [
+    { name: 'Ascendant', lon: asc.lon, before: 12, after: 1 },
+    { name: 'Descendant', lon: asc.lon + 180, before: 6, after: 7 },
+    { name: 'Midheaven', lon: mc.lon, before: 9, after: 10 },
+    { name: 'IC', lon: mc.lon + 180, before: 3, after: 4 },
+  ];
+  const out: string[] = [];
+  for (const p of c.points.filter((x) => PLANETS.includes(x.id))) {
+    for (const an of angles) {
+      const d = ((norm(p.lon - an.lon) + 180) % 360) - 180; // signed: negative = before the angle in the zodiac
+      if (Math.abs(d) > ANGULAR_ORB) continue;
+      const sideHouse = d < 0 ? an.before : an.after;
+      // only where the angle is the house cusp (not the MC in Equal or Whole Sign houses) does the angle decide the house
+      const onCusp = Math.abs(((norm(c.cusps[an.after - 1] - an.lon) + 180) % 360) - 180) < 0.01;
+      const side = onCusp
+        ? `${Math.abs(d).toFixed(1)}° on the ${ord(sideHouse)}-house side of the ${an.name}, in the ${ord(p.house)} house` + (p.house !== an.after && d < 0 ? `, but acting like a ${ord(an.after)}-house planet` : '')
+        : `${Math.abs(d).toFixed(1)}° from the ${an.name}, in the ${ord(p.house)} house`;
+      out.push(`${POINTS[p.id].name}, ${side}`);
+    }
+  }
+  return out;
+}
+
+/**
  * The orb limits behind every list, so a reader can tell a tight contact from one at the edge.
  * Only the aspect types switched on are given limits; the others are named as off, so their absence isn't read as a gap.
  */
@@ -216,12 +256,13 @@ export function chartMarkdown(chart: SavedChart, c: ComputedChart, natalAsp: Asp
     if (inter.length) L.push('', `Intercepted signs (no house cusp of their own): ${inter.map((x) => x.name).join(' and ')}.`);
   }
   if (!opts) { const t = timeSensitivity(c); if (t.length) L.push('', '## Birth-time sensitivity', '', ...t.map((x) => `- ${x}`)); }
+  if (!nh) { const a = angularPlanets(c); if (a.length) L.push('', '## Planets on the angles', '', 'Within 6° of the Ascendant, Descendant, Midheaven or IC, on either side of the line: among the loudest planets in the chart, and only as reliable as the birth time.', '', ...a.map((x) => `- ${x}`)); }
   L.push('', '## Element and modality balance', '', basic ? 'Basic count: every placement counts 1.' : 'Weighted: Sun, Moon and Ascendant count 3; Mercury, Venus and Mars 2; Jupiter to Pluto 1.', '');
   (Object.keys(s.elements) as Element[]).forEach((e) => L.push(`- ${e}: ${s.elementScore[e]} (${s.elements[e].map((id) => POINTS[id].name).join(', ') || 'none'})`));
   (Object.keys(s.modalities) as Modality[]).forEach((m) => L.push(`- ${m}: ${s.modalityScore[m]} (${s.modalities[m].map((id) => POINTS[id].name).join(', ') || 'none'})`));
   if (s.balanceNotes.length) L.push('', ...s.balanceNotes.map((n) => `- ${n}`));
-  if (!nh) L.push('', '## Rulership', '', `Chart ruler: ${s.chartRuler} (rules the Ascendant sign).`, '');
-  if (!nh) s.rulers.forEach((r) => L.push(`- ${ord(r.house)} house (${r.cuspSign}) is ruled by ${r.ruler}, in ${r.rulerSign} in the ${ord(r.rulerHouse)} house`));
+  if (!nh) L.push('', '## Rulership', '', `Chart ruler: ${s.chartRuler} (rules the Ascendant sign).${s.chartCoRuler ? ` ${s.chartCoRuler} is the modern co-ruler: read its house too, but ${s.chartRuler}'s sign weighs more.` : ''}`, '');
+  if (!nh) s.rulers.forEach((r) => L.push(`- ${ord(r.house)} house (${r.cuspSign}) is ruled by ${r.ruler}, in ${r.rulerSign} in the ${ord(r.rulerHouse)} house${r.coRuler ? `; co-ruler ${r.coRuler.name} in ${r.coRuler.sign} in the ${ord(r.coRuler.house)} house` : ''}`));
   L.push('', '## Aspects', '');
   const prof = aspectProfile(profileAsp ?? natalAsp);
   if (prof.notes.length) L.push(...prof.notes.map((n) => `- ${n}`), '');
@@ -255,15 +296,19 @@ export function comparisonMarkdown(kind: 'synastry' | 'transits', A: SavedChart,
 const READING_RULES = `How to read the lists:
 - Weigh contacts by orb, using the orb limits at the top of the export. Within about 1° is strong; near the limit is faint but still real.
 - Before saying two points have no contact, check the whole list, wide orbs included. If the only contacts are wide, say "some, but loose" rather than "none".
-- Angles: when an aspect to the Ascendant and the matching one to the Descendant are both within orb (or the Midheaven and the IC), they share one line marked as standing for the whole axis, so count it once. An angle aspect whose mirror would be out of orb is listed alone, under its own name.
-- Black Moon Lilith and the nodes are points, not planets: mention them, but don't let them outweigh the Sun, Moon and planets.`;
+- Axes: the Ascendant and Descendant, the Midheaven and IC, and the North and South Nodes are each one axis. When a point aspects both ends, the export lists it once, marked as standing for the whole axis; count it once. A conjunction is listed under the end it sits on (a conjunction to the Descendant is also an opposition to the Ascendant). An aspect whose mirror would be out of orb is listed alone, under its own name.
+- Black Moon Lilith and the nodes are points, not planets: mention them, but don't let them outweigh the Sun, Moon and planets.
+- Uranus, Neptune and Pluto stay in one sign for years, so their signs (and their aspects to each other) describe a generation. Read them through their houses and their contacts with the Sun, Moon, Ascendant and personal planets.
+- The 4th and 10th houses (and the IC and MC) describe the parents as the person experienced them, not as they were. The 10th usually fits the parent who shaped them and prepared them for the world, the 4th the one who was harder to see or know. Do not assign mother or father by default; if the person says which fits, go with that.
+- Planets listed under "Planets on the angles" are among the loudest in the chart, whichever house they fall in.
+- Describe needs, tendencies and choices, not fixed fate or predicted events. Hard aspects are pressure that drives growth; easy ones are talents that can sit unused.`;
 
 const TIME_RULE = `The "Birth-time sensitivity" notes say what a small error in a birth time would change (angles, a Moon or Ascendant near a sign line, planets on a house cusp). If something you lean on is listed there, say so.`;
 
 export const READ_PROMPT = `You are an experienced, plain-spoken astrologer. Below is a birth chart export (tropical zodiac). Read it for me:
 
 1. Start with the big three (Sun, Moon, Ascendant) and the chart ruler, and how they work together.
-2. Describe the element and modality balance and what it says about temperament.
+2. Describe the element and modality balance and what it says about temperament, including how the Sun's and Moon's elements get on. An element that is missing or barely there often matters as much as the strongest one.
 3. Go through the planets one at a time. For each, give the main takeaway in plain language: what it says about the person, in two or three sentences. Name an aspect only when it is the reason for what you're saying, and don't list a planet's aspects or orbs.
 4. Point out the 3 to 5 strongest themes or tensions in the chart and how they connect.
 5. Finish with a short summary.
