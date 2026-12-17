@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import type { Aspect, ComputedChart, Point, Settings } from '../astro/types';
+import type { Aspect, BodyId, ComputedChart, Point, Settings } from '../astro/types';
 import { ASPECT_INFO, POINTS, SIGNS } from '../data/meanings';
 import { aspectDef } from '../astro/aspects';
 import { decanRuler } from '../astro/decans';
@@ -26,6 +26,12 @@ interface Props {
   /** an info card is open: on a phone, where it covers the lower half, the whole wheel moves into the space above it */
   cardOpen?: boolean;
 }
+
+/** the personal points: the luminaries, the inner planets and the angles */
+const PERSONAL = new Set<BodyId>(['Sun', 'Moon', 'Mercury', 'Venus', 'Mars', 'ASC', 'DC', 'MC', 'IC']);
+/** within this of exact, a minor aspect between two personal points is worth seeing */
+export const NOTABLE_MINOR_ORB = 1;
+const notableMinor = (a: Aspect) => a.orb <= NOTABLE_MINOR_ORB && PERSONAL.has(a.a) && PERSONAL.has(a.b);
 
 const C = 500, R0 = 492, RS_SIMPLE = 434, RS_ASPECTS = 450;
 const MAX_ZOOM = 10;
@@ -453,14 +459,17 @@ export default function Wheel({ A, B, pointsA, pointsB, aspects, settings, sel, 
       const selected = sel?.kind === 'aspect' && sel.id === a.id;
       const v = intensity ? intensity.aspect(a) : null;
       // minor aspects stay quiet: never bold, never full strength, unless selected. Their orbs are small, so a
-      // "tight" test (absolute or relative to the orb) would otherwise make nearly every one of them loud
-      const minor = !def.major;
-      const op = anyFocus ? (f ? (minor && !selected ? 0.8 : 1) : 0.12)
-        : v !== null ? (minor ? 0.1 + 0.45 * v : 0.1 + 0.9 * v)
-        : minor ? 0.55 : a.orb < 2 ? 1 : 0.75;
+      // "tight" test (absolute or relative to the orb) would otherwise make nearly every one of them loud.
+      // The exception modern astrologers make: a near-exact minor aspect between personal points gets a lift,
+      // still below a tight major aspect.
+      const minor = !def.major, notable = minor && notableMinor(a);
+      const capOp = notable ? 0.85 : 0.55, capSw = notable ? 1.4 : 1;
+      const op = anyFocus ? (f ? (minor && !selected && !notable ? 0.8 : 1) : 0.12)
+        : v !== null ? (minor ? Math.min(capOp, 0.1 + 0.9 * v) : 0.1 + 0.9 * v)
+        : minor ? (notable ? 0.85 : 0.55) : a.orb < 2 ? 1 : 0.75;
       // synastry echoes recede unless you're looking at them directly
       const echoDim = a.echo && settings.echoes === 'dim' && !selected ? 0.28 : 1;
-      const sw = selected ? 3.4 : minor ? (v !== null && !anyFocus ? 0.6 + 0.4 * v : 0.9) : v !== null && !anyFocus ? (a.type === 'conjunction' ? 2 : 0.6) + 2.1 * v : a.type === 'conjunction' ? 3 : a.orb < 2 ? 1.7 : 1.05;
+      const sw = selected ? 3.4 : minor ? (v !== null && !anyFocus ? Math.min(capSw, 0.6 + 2.1 * v) : notable ? 1.3 : 0.9) : v !== null && !anyFocus ? (a.type === 'conjunction' ? 2 : 0.6) + 2.1 * v : a.type === 'conjunction' ? 3 : a.orb < 2 ? 1.7 : 1.05;
       drawn.push({ a, color: def.color, dash: def.dash, sw, op: op * echoDim, f, inert: ownOnly && !f, selected, x1, y1, x2, y2, path: conjPaths.get(a.id) });
     }
 

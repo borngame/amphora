@@ -96,9 +96,13 @@ export interface Settings {
   /** pattern detection: whether the angles, and the nodes and Lilith, may form patterns */
   patternAngles: boolean;
   patternPoints: boolean;
+  /** also look for the shapes built from minor aspects (Thor's Hammer, Boomerang) */
+  patternMinors: boolean;
   /** repeated contacts (synastry): how close an aspect must be to count, and how many make a thread */
   stackOrb: number;
   stackMin: number;
+  /** let minor aspects within 1° count towards repeated contacts */
+  stackMinors: boolean;
   orbMode: OrbMode;
   decanSystem: DecanSystem;
   houseSystem: HouseSystem;

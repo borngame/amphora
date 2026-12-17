@@ -185,9 +185,9 @@ export default function App({ user }: { user: User }) {
     visible: (id: BodyId, who: 'A' | 'B') => (everything ? !(mode === 'sky' && isAngle(id)) : visible(id)) && !(who === 'B' && mode === 'transits' && isAngle(id)),
     // an axis switched off for aspects can't make shapes either
     include: (id: BodyId) => axisOn(id, settings) && (isAngle(id) ? settings.patternAngles : ['NorthNode', 'SouthNode', 'Lilith'].includes(id) ? settings.patternPoints : true),
-    orbMode: settings.orbMode, enabled: settings.aspects, houses: mode !== 'sky',
+    orbMode: settings.orbMode, enabled: settings.aspects, houses: mode !== 'sky', minors: settings.patternMinors,
   });
-  const patternDeps = [A, B, single, mode, settings.planets, ...axisDeps, settings.patternAngles, settings.patternPoints, settings.orbMode, settings.aspects, settings.echoOrb];
+  const patternDeps = [A, B, single, mode, settings.planets, ...axisDeps, settings.patternAngles, settings.patternPoints, settings.patternMinors, settings.orbMode, settings.aspects, settings.echoOrb];
   /** every pattern of every point, hidden ones included (summary page, unfiltered export) */
   const fullPatterns = useMemo(() => (A ? findPatterns({ ...patternBase(true), skip: isEcho }) : []), patternDeps);
   /** the visible points' patterns, before the planet filter */
@@ -195,14 +195,14 @@ export default function App({ user }: { user: User }) {
   /** the patterns the wheel shows: the planet filter applies to their contacts too */
   const patterns = useMemo(() => (!A ? [] : settings.aspectPlanets === 'all' ? patternsAll
     : findPatterns({ ...patternBase(), skip: (p, q) => isEcho(p, q) || !planetFilter({ a: p.id, b: q.id }) })), [...patternDeps, patternsAll, settings.aspectPlanets]);
-  const fullStacks = useMemo(() => (A && B && mode === 'synastry' ? findStacks(fullCross.filter((a) => !a.echo), A, B, settings.stackOrb, settings.stackMin) : []), [A, B, mode, fullCross, settings.stackOrb, settings.stackMin]);
-  const stacks = useMemo(() => (A && B && mode === 'synastry' ? findStacks(aspects.filter((a) => !a.echo), A, B, settings.stackOrb, settings.stackMin) : []), [A, B, mode, aspects, settings.stackOrb, settings.stackMin]);
+  const fullStacks = useMemo(() => (A && B && mode === 'synastry' ? findStacks(fullCross.filter((a) => !a.echo), A, B, settings.stackOrb, settings.stackMin, settings.stackMinors) : []), [A, B, mode, fullCross, settings.stackOrb, settings.stackMin, settings.stackMinors]);
+  const stacks = useMemo(() => (A && B && mode === 'synastry' ? findStacks(aspects.filter((a) => !a.echo), A, B, settings.stackOrb, settings.stackMin, settings.stackMinors) : []), [A, B, mode, aspects, settings.stackOrb, settings.stackMin, settings.stackMinors]);
 
   // birth-frequency tables load in the background; they only feed "How common" and the Rarity view
   const [rarity, setRarity] = useState<RarityData | undefined>();
   useEffect(() => { loadRarity().then(setRarity).catch(() => {}); }, []);
 
-  const ctx: Ctx | null = A ? { A, nameA: chartA!.name, B, nameB: chartB?.name, aspects, decanSystem: settings.decanSystem, privacy: settings.privacy, subject: mode === 'sky' ? 'sky' : mode === 'composite' ? 'relationship' : undefined, transit: mode === 'transits', patterns, stacks, stackOrb: settings.stackOrb, rarity, latA: chartA?.input.lat, latB: chartB?.input.lat } : null;
+  const ctx: Ctx | null = A ? { A, nameA: chartA!.name, B, nameB: chartB?.name, aspects, decanSystem: settings.decanSystem, privacy: settings.privacy, subject: mode === 'sky' ? 'sky' : mode === 'composite' ? 'relationship' : undefined, transit: mode === 'transits', patterns, stacks, stackOrb: settings.stackOrb, stackMinors: settings.stackMinors, rarity, latA: chartA?.input.lat, latB: chartB?.input.lat } : null;
 
   // Rarity only describes real people (birth charts, synastry); everything else falls back to Weights
   const intensity = useMemo(() => {
@@ -302,7 +302,7 @@ export default function App({ user }: { user: User }) {
     if (mode === 'composite') return { title: `${chartA.name} composite`, summary: buildSummary(A, false, basic), markdown: note + chartMarkdown(chartA, A, natA, { title: `Composite chart: ${chartA.name}`, intro: [compMethod === 'davison' ? 'Davison composite: a real chart cast for the midpoint in time and space between both births.' : 'Midpoint composite: each point is the midpoint of the two natal positions; houses derived from the composite Midheaven at the average birth latitude.'] }, basic, fullNatalA) + patternsMarkdown(patRec, stackRec, ctx), prompt: COMPOSITE_PROMPT };
     if (mode === 'sky') return { title: 'Sky now', summary: buildSummary(A, true, basic), markdown: note + chartMarkdown(chartA, A, natA, { title: `The sky at ${skyLabel}`, intro: ['Planets in signs only: houses and angles depend on a location, so they are left out.'], noHouses: true }, basic, fullNatalA) + patternsMarkdown(patRec, stackRec, ctx), prompt: SKY_PROMPT };
     const md = note + comparisonMarkdown(mode as 'synastry' | 'transits', chartA, A, chartB!.name, B!, f.cross, mode === 'transits' ? `${skyLabel} (${chartA.input.tz})` : undefined) + patternsMarkdown(patRec, stackRec, ctx) + '\n\n' + chartMarkdown(chartA, A, natA, undefined, basic, fullNatalA) + (mode === 'synastry' ? '\n\n' + (() => { const nbFull = natalAspects(aspectable(B!.points.filter((p) => present(p.id))), settings.orbMode, settings.aspects), nb = natalAspects(aspectable(B!.points.filter((p) => visible(p.id))), settings.orbMode, settings.aspects); return chartMarkdown(chartB!, B!, f.natal(nbFull, nb, false), undefined, basic, nbFull); })() : '');
-    return { title: mode === 'transits' ? `${chartA.name}: sky now` : `${chartA.name} × ${chartB!.name}`, markdown: md, prompt: mode === 'transits' ? TRANSIT_PROMPT : synastryPrompt(f.cross.some((a) => a.echo), settings.stackOrb, settings.stackMin) };
+    return { title: mode === 'transits' ? `${chartA.name}: sky now` : `${chartA.name} × ${chartB!.name}`, markdown: md, prompt: mode === 'transits' ? TRANSIT_PROMPT : synastryPrompt(f.cross.some((a) => a.echo), settings.stackOrb, settings.stackMin, settings.stackMinors) };
   };
   const startSky = (kind: 'sky' | 'transits') => { setSyn(null); setComp(null); setSkyKind(kind); setSkyAt(new Date().toISOString()); setSel(null); };
   const exitCompare = () => { setSyn(null); setComp(null); setSkyAt(null); setSel(null); };

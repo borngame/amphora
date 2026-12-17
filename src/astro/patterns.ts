@@ -10,7 +10,7 @@ import { SIGNS, type Element, type Modality } from '../data/meanings';
  * and only the biggest shape is reported (a grand cross, not its four T-squares).
  */
 
-export type PatternType = 'stellium' | 'tsquare' | 'grandtrine' | 'grandcross' | 'yod' | 'kite' | 'mysticrectangle';
+export type PatternType = 'stellium' | 'tsquare' | 'grandtrine' | 'grandcross' | 'yod' | 'kite' | 'mysticrectangle' | 'thorshammer' | 'boomerang';
 export interface Member { id: BodyId; who: 'A' | 'B'; lon: number; house: number }
 export interface Pattern {
   key: string;
@@ -45,7 +45,9 @@ const PATTERN_ORB: Partial<Record<AspectId, number>> = { opposition: 6, square: 
 const CONJ_ORB = 6;
 /** the corner orb for an orb setting: 3.6° tight, 6° standard, 7.8° wide */
 export const cornerOrb = (mode: OrbMode) => CONJ_ORB * ORB_SCALE[mode];
-const ANGLE: Partial<Record<AspectId, number>> = { opposition: 180, square: 90, trine: 120, sextile: 60, quincunx: 150 };
+/** the minor aspects that minor-aspect patterns are built from, with their pattern orbs (the same as their aspect orbs) */
+const MINOR_PATTERN_ORB: Partial<Record<AspectId, number>> = { sesquiquadrate: 2, semisextile: 2 };
+const ANGLE: Partial<Record<AspectId, number>> = { opposition: 180, square: 90, trine: 120, sextile: 60, quincunx: 150, sesquiquadrate: 135, semisextile: 30 };
 
 const signOf = (lon: number) => Math.floor(norm(lon) / 30);
 const sep = (a: number, b: number) => Math.abs(norm(a - b + 180) - 180);
@@ -63,6 +65,8 @@ export interface PatternInput {
   skip?: (p: { id: BodyId; who: 'A' | 'B' }, q: { id: BodyId; who: 'A' | 'B' }) => boolean;
   /** stelliums by house need real houses */
   houses: boolean;
+  /** also look for shapes built from minor aspects: Thor's Hammer and the Boomerang */
+  minors?: boolean;
 }
 
 export function findPatterns(inp: PatternInput): Pattern[] {
@@ -75,7 +79,8 @@ export function findPatterns(inp: PatternInput): Pattern[] {
   const scale = ORB_SCALE[inp.orbMode];
   const corner = cornerOrb(inp.orbMode);
 
-  // relation between every pair, with the pattern orbs
+  // relation between every pair, with the pattern orbs (the minor ones only when minor-aspect patterns are on)
+  const orbs = inp.minors ? { ...PATTERN_ORB, ...MINOR_PATTERN_ORB } : PATTERN_ORB;
   const n = pts.length;
   const rel: (AspectId | null)[][] = Array.from({ length: n }, () => Array(n).fill(null));
   for (let i = 0; i < n; i++)
@@ -85,10 +90,10 @@ export function findPatterns(inp: PatternInput): Pattern[] {
       if (inp.skip && inp.skip(pts[i], pts[j])) continue;
       const s = sep(pts[i].lon, pts[j].lon);
       let best: AspectId | null = null, bestOrb = Infinity;
-      for (const t of Object.keys(PATTERN_ORB) as AspectId[]) {
+      for (const t of Object.keys(orbs) as AspectId[]) {
         if (!inp.enabled[t]) continue;
         const o = Math.abs(s - ANGLE[t]!);
-        if (o <= PATTERN_ORB[t]! * scale && o < bestOrb) { best = t; bestOrb = o; }
+        if (o <= orbs[t]! * scale && o < bestOrb) { best = t; bestOrb = o; }
       }
       rel[i][j] = rel[j][i] = best;
     }
@@ -141,6 +146,17 @@ export function findPatterns(inp: PatternInput): Pattern[] {
         for (let k = 0; k < n; k++) {
           if (k === i || k === j || !is(i, k, 'quincunx') || !is(j, k, 'quincunx')) continue;
           add('yod', [i, j, k], { apex: pts[k] });
+          // Boomerang: a point opposite the apex, semi-sextile both base points
+          if (inp.minors) for (let d = 0; d < n; d++) {
+            if ([i, j, k].includes(d) || !is(d, k, 'opposition') || !is(d, i, 'semisextile') || !is(d, j, 'semisextile')) continue;
+            add('boomerang', [i, j, k, d], { apex: pts[k] });
+          }
+        }
+      // Thor's Hammer: square i–j, apex k sesquiquadrate both
+      if (inp.minors && is(i, j, 'square'))
+        for (let k = 0; k < n; k++) {
+          if (k === i || k === j || !is(i, k, 'sesquiquadrate') || !is(j, k, 'sesquiquadrate')) continue;
+          add('thorshammer', [i, j, k], { apex: pts[k] });
         }
       // Grand trine
       if (is(i, j, 'trine'))
@@ -223,6 +239,7 @@ export function findPatterns(inp: PatternInput): Pattern[] {
   return all.filter((p) => {
     if (p.type === 'tsquare') return !all.some((q) => q.type === 'grandcross' && inside(p, q));
     if (p.type === 'grandtrine') return !all.some((q) => q.type === 'kite' && inside(p, q));
+    if (p.type === 'yod') return !all.some((q) => q.type === 'boomerang' && inside(p, q));
     return true;
   }).map((p) => (p.type === 'stellium' ? p : { ...p, corners: cornersOf(p, corner) }))
     .sort((a, b) => ORDER.indexOf(a.type) - ORDER.indexOf(b.type));
@@ -249,7 +266,7 @@ function canMerge(a: Pattern, b: Pattern, orb: number) {
   return onlyB.length === 1 && onlyA.length >= 1 && onlyA.some((m) => sep(m.lon, onlyB[0].lon) <= orb);
 }
 
-const ORDER: PatternType[] = ['grandcross', 'tsquare', 'kite', 'grandtrine', 'mysticrectangle', 'yod', 'stellium'];
+const ORDER: PatternType[] = ['grandcross', 'tsquare', 'kite', 'grandtrine', 'mysticrectangle', 'boomerang', 'yod', 'thorshammer', 'stellium'];
 
 function houseAt(lon: number, c: ComputedChart): number {
   for (let i = 0; i < 12; i++) {
@@ -260,9 +277,13 @@ function houseAt(lon: number, c: ComputedChart): number {
 }
 
 /** Contacts stacking on one point in synastry: the aspects that count, and whose they are. */
-export function findStacks(aspects: Aspect[], A: ComputedChart, B: ComputedChart, orb = 4, min = 3): Stack[] {
-  // only close major aspects count, or every Sun would qualify
-  const major = aspects.filter((a) => ['conjunction', 'opposition', 'square', 'trine', 'sextile'].includes(a.type) && a.orb <= orb);
+/** minor aspects count towards repeated contacts only this close, and only when switched on */
+export const STACK_MINOR_ORB = 1;
+
+export function findStacks(aspects: Aspect[], A: ComputedChart, B: ComputedChart, orb = 4, min = 3, minors = false): Stack[] {
+  // only close major aspects count, or every Sun would qualify; near-exact minor ones too, if asked
+  const isMajor = (a: Aspect) => ['conjunction', 'opposition', 'square', 'trine', 'sextile'].includes(a.type);
+  const major = aspects.filter((a) => (isMajor(a) ? a.orb <= orb : minors && a.orb <= Math.min(orb, STACK_MINOR_ORB)));
   const m = (c: ComputedChart, id: BodyId, who: 'A' | 'B'): Member => { const p = c.points.find((x) => x.id === id)!; return { id, who, lon: p.lon, house: p.house }; };
   const out: Stack[] = [];
   for (const who of ['A', 'B'] as const) {
