@@ -3,14 +3,14 @@ import { norm } from './ephemeris';
 
 export interface AspectDef { id: AspectId; angle: number; orb: number; major: boolean; color: string; dash?: string }
 
-// Colours per spec: conj bright green, trine green, sextile dark green, square red, quincunx light red, opposition orange.
+// Colours per spec: conj bright green, trine green, sextile dark green, square red, quincunx muted rose, opposition orange.
 export const ASPECTS: AspectDef[] = [
   { id: 'conjunction', angle: 0, orb: 8, major: true, color: '#4dff7a' },
   { id: 'opposition', angle: 180, orb: 8, major: true, color: '#ff9b2f' },
   { id: 'trine', angle: 120, orb: 7, major: true, color: '#35c35a' },
   { id: 'square', angle: 90, orb: 7, major: true, color: '#ff3b3b' },
   { id: 'sextile', angle: 60, orb: 5, major: true, color: '#1d7f3a' },
-  { id: 'quincunx', angle: 150, orb: 3, major: false, color: '#ff9a9a' },
+  { id: 'quincunx', angle: 150, orb: 3, major: false, color: '#c98a8a' },
   { id: 'semisextile', angle: 30, orb: 2, major: false, color: '#6fa08a', dash: '4 4' },
   { id: 'semisquare', angle: 45, orb: 2, major: false, color: '#c96a6a', dash: '4 4' },
   { id: 'sesquiquadrate', angle: 135, orb: 2, major: false, color: '#c96a6a', dash: '2 5' },
