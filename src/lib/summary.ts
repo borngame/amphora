@@ -28,22 +28,24 @@ export interface Summary {
 }
 
 /** noAngles: leave the Ascendant out of the balance (the sky on its own has no Ascendant) */
-export function buildSummary(c: ComputedChart, noAngles = false, basic = false): Summary {
+/** `counts`: the points the user's settings keep; hidden ones leave the placements and the balance */
+export function buildSummary(c: ComputedChart, noAngles = false, basic = false, counts: (id: BodyId) => boolean = () => true): Summary {
   const elements = { Fire: [], Earth: [], Air: [], Water: [] } as Record<Element, BodyId[]>;
   const modalities = { Cardinal: [], Fixed: [], Mutable: [] } as Record<Modality, BodyId[]>;
-  for (const p of c.points.filter((x) => BALANCE.includes(x.id) && !(noAngles && x.id === 'ASC'))) {
+  for (const p of c.points.filter((x) => BALANCE.includes(x.id) && counts(x.id) && !(noAngles && x.id === 'ASC'))) {
     const s = SIGNS[signOf(p.lon)]; elements[s.element].push(p.id); modalities[s.modality].push(p.id);
   }
   const rulers = c.cusps.map((cusp, i) => {
     const s = SIGNS[signOf(cusp)], r = c.points.find((p) => p.id === s.ruler)!;
-    const co = s.coRuler && c.points.find((p) => p.id === s.coRuler);
+    // a house's ruler is a fact of the sign, so it is named even if hidden; a hidden modern co-ruler is left out
+    const co = s.coRuler && counts(s.coRuler) && c.points.find((p) => p.id === s.coRuler);
     return {
       house: i + 1, cuspSign: s.name, ruler: POINTS[s.ruler].name, rulerSign: SIGNS[signOf(r.lon)].name, rulerHouse: r.house,
       ...(co ? { coRuler: { name: POINTS[co.id].name, sign: SIGNS[signOf(co.lon)].name, house: co.house } } : {}),
     };
   });
   return {
-    placements: c.points.filter((p) => !(noAngles && isAngle(p.id)) && p.id !== 'DC' && p.id !== 'IC') /* DC and IC are just AC and MC turned around */.map((p) => ({ id: p.id, name: POINTS[p.id].name, pos: fmtDeg(p.lon), house: p.house, retro: p.retro })),
+    placements: c.points.filter((p) => counts(p.id) && !(noAngles && isAngle(p.id)) && p.id !== 'DC' && p.id !== 'IC') /* DC and IC are just AC and MC turned around */.map((p) => ({ id: p.id, name: POINTS[p.id].name, pos: fmtDeg(p.lon), house: p.house, retro: p.retro })),
     elements, modalities, rulers, chartRuler: rulers[0].ruler, chartCoRuler: rulers[0].coRuler?.name,
     ...balance(elements, modalities, basic),
   };
@@ -200,7 +202,7 @@ function timeSensitivity(c: ComputedChart): string[] {
  */
 const ANGULAR_ORB = 6;
 const PLANETS: BodyId[] = ['Sun', 'Moon', 'Mercury', 'Venus', 'Mars', 'Jupiter', 'Saturn', 'Uranus', 'Neptune', 'Pluto'];
-function angularPlanets(c: ComputedChart): string[] {
+function angularPlanets(c: ComputedChart, counts: (id: BodyId) => boolean = () => true): string[] {
   const asc = c.points.find((p) => p.id === 'ASC'), mc = c.points.find((p) => p.id === 'MC');
   if (!asc || !mc) return [];
   // each angle, and the house a planet just before it sits in
@@ -211,7 +213,7 @@ function angularPlanets(c: ComputedChart): string[] {
     { name: 'IC', lon: mc.lon + 180, before: 3, after: 4 },
   ];
   const out: string[] = [];
-  for (const p of c.points.filter((x) => PLANETS.includes(x.id))) {
+  for (const p of c.points.filter((x) => PLANETS.includes(x.id) && counts(x.id))) {
     for (const an of angles) {
       const d = ((norm(p.lon - an.lon) + 180) % 360) - 180; // signed: negative = before the angle in the zodiac
       if (Math.abs(d) > ANGULAR_ORB) continue;
@@ -231,6 +233,15 @@ function angularPlanets(c: ComputedChart): string[] {
  * The orb limits behind every list, so a reader can tell a tight contact from one at the edge.
  * Only the aspect types switched on are given limits; the others are named as off, so their absence isn't read as a gap.
  */
+/**
+ * The top of every export: the model the user's settings describe. Everything after it follows them, and the
+ * reader is told that what they leave out was left out on purpose, so it isn't read as missing from the chart.
+ */
+export function modelNote(lines: string[], legend: string): string {
+  return '> **The model these lists follow.** Everything below follows the user\'s settings. What they leave out was left out on purpose, not missing from the chart: if a question turns on something left out, say it isn\'t covered here rather than calling it absent.\n'
+    + (lines.length ? '>\n' + lines.map((l) => `> - ${l}`).join('\n') + '\n' : '') + '>\n' + legend;
+}
+
 export function orbLegend(mode: OrbMode, transit = false, enabled?: Partial<Record<string, boolean>>): string {
   const k = ORB_SCALE[mode] * (transit ? 0.4 : 1);
   const on = ASPECTS.filter((a) => !enabled || enabled[a.id]), off = ASPECTS.filter((a) => enabled && !enabled[a.id]);
@@ -239,11 +250,27 @@ export function orbLegend(mode: OrbMode, transit = false, enabled?: Partial<Reco
   return `> Orb limits: ${limits || 'none'}; ${+(LUMINARY_BONUS * k).toFixed(1)}° more for major aspects to the Sun or Moon.${transit ? ' (Transits use 40% of the natal orbs.)' : ''} An aspect near its limit is real but faint.${off.length ? ` Switched off in the app, so never listed: ${off.map((a) => name(a.id)).join(', ')}.` : ''}\n\n`;
 }
 
-export function chartMarkdown(chart: SavedChart, c: ComputedChart, natalAsp: Aspect[], opts?: { title: string; intro: string[]; noHouses?: boolean }, basic = false, profileAsp?: Aspect[]): string {
-  const s = buildSummary(c, !!opts?.noHouses, basic), i = chart.input;
+/** the slow planets in the weighting note: "Jupiter to Pluto", or just the ones that count */
+const SLOW_PLANETS: BodyId[] = ['Jupiter', 'Saturn', 'Uranus', 'Neptune', 'Pluto'];
+function slowList(counts: (id: BodyId) => boolean) {
+  const on = SLOW_PLANETS.filter(counts);
+  if (on.length === SLOW_PLANETS.length) return 'Jupiter to Pluto';
+  const names = on.map((id) => POINTS[id].name);
+  return names.length < 2 ? names[0] ?? 'the slower planets' : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
+}
+
+/**
+ * One chart's export. `natalAsp`: its counted aspects, both ends of each axis. `counts`: the points that count.
+ * `profile` false leaves out the "Many / No …" notes (a contacts or strength setting is on, so they'd describe it).
+ */
+export function chartMarkdown(chart: SavedChart, c: ComputedChart, natalAsp: Aspect[], opts?: { title: string; intro: string[]; noHouses?: boolean }, basic = false, extra: { counts?: (id: BodyId) => boolean; profile?: boolean } = {}): string {
+  const counts = extra.counts ?? (() => true);
+  const s = buildSummary(c, !!opts?.noHouses, basic, counts), i = chart.input;
   const L: string[] = [];
-  if (opts) L.push(`# ${opts.title}`, '', ...opts.intro, `Tropical zodiac, ${HS_NAME[c.houseSystem]} houses, mean nodes and mean Lilith.`, '');
-  else L.push(`# Natal chart: ${chart.name}`, '', `Born ${i.date} at ${i.time} local time (${i.tz}), ${i.place} (${i.lat.toFixed(3)}, ${i.lon.toFixed(3)}).`, `Tropical zodiac, ${HS_NAME[c.houseSystem]} houses, mean nodes and mean Lilith.`, '');
+  const means = [counts('NorthNode') || counts('SouthNode') ? 'mean nodes' : '', counts('Lilith') ? 'mean Lilith' : ''].filter(Boolean).join(' and ');
+  const zodiac = `Tropical zodiac, ${HS_NAME[c.houseSystem]} houses${means ? `, ${means}` : ''}.`;
+  if (opts) L.push(`# ${opts.title}`, '', ...opts.intro, zodiac, '');
+  else L.push(`# Natal chart: ${chart.name}`, '', `Born ${i.date} at ${i.time} local time (${i.tz}), ${i.place} (${i.lat.toFixed(3)}, ${i.lon.toFixed(3)}).`, zodiac, '');
   const nh = !!opts?.noHouses;
   const placements = s.placements.filter((p) => !nh || !isAngle(p.id));
   L.push('## Placements', '', nh ? '| Point | Position |' : '| Point | Position | House |', nh ? '|---|---|' : '|---|---|---|');
@@ -256,30 +283,30 @@ export function chartMarkdown(chart: SavedChart, c: ComputedChart, natalAsp: Asp
     if (inter.length) L.push('', `Intercepted signs (no house cusp of their own): ${inter.map((x) => x.name).join(' and ')}.`);
   }
   if (!opts) { const t = timeSensitivity(c); if (t.length) L.push('', '## Birth-time sensitivity', '', ...t.map((x) => `- ${x}`)); }
-  if (!nh) { const a = angularPlanets(c); if (a.length) L.push('', '## Planets on the angles', '', 'Within 6° of the Ascendant, Descendant, Midheaven or IC, on either side of the line: among the loudest planets in the chart, and only as reliable as the birth time.', '', ...a.map((x) => `- ${x}`)); }
-  L.push('', '## Element and modality balance', '', basic ? 'Basic count: every placement counts 1.' : 'Weighted: Sun, Moon and Ascendant count 3; Mercury, Venus and Mars 2; Jupiter to Pluto 1.', '');
+  if (!nh) { const a = angularPlanets(c, counts); if (a.length) L.push('', '## Planets on the angles', '', 'Within 6° of the Ascendant, Descendant, Midheaven or IC, on either side of the line: among the loudest planets in the chart, and only as reliable as the birth time.', '', ...a.map((x) => `- ${x}`)); }
+  L.push('', '## Element and modality balance', '', basic ? 'Basic count: every placement counts 1.' : `Weighted: Sun, Moon and Ascendant count 3; Mercury, Venus and Mars 2; ${slowList(counts)} 1.`, '');
   (Object.keys(s.elements) as Element[]).forEach((e) => L.push(`- ${e}: ${s.elementScore[e]} (${s.elements[e].map((id) => POINTS[id].name).join(', ') || 'none'})`));
   (Object.keys(s.modalities) as Modality[]).forEach((m) => L.push(`- ${m}: ${s.modalityScore[m]} (${s.modalities[m].map((id) => POINTS[id].name).join(', ') || 'none'})`));
   if (s.balanceNotes.length) L.push('', ...s.balanceNotes.map((n) => `- ${n}`));
   if (!nh) L.push('', '## Rulership', '', `Chart ruler: ${s.chartRuler} (rules the Ascendant sign).${s.chartCoRuler ? ` ${s.chartCoRuler} is the modern co-ruler: read its house too, but ${s.chartRuler}'s sign weighs more.` : ''}`, '');
   if (!nh) s.rulers.forEach((r) => L.push(`- ${ord(r.house)} house (${r.cuspSign}) is ruled by ${r.ruler}, in ${r.rulerSign} in the ${ord(r.rulerHouse)} house${r.coRuler ? `; co-ruler ${r.coRuler.name} in ${r.coRuler.sign} in the ${ord(r.coRuler.house)} house` : ''}`));
   L.push('', '## Aspects', '');
-  const prof = aspectProfile(profileAsp ?? natalAsp);
+  const prof = extra.profile === false ? { notes: [] } : aspectProfile(natalAsp);
   if (prof.notes.length) L.push(...prof.notes.map((n) => `- ${n}`), '');
   collapseAxes(natalAsp, true).forEach((l) => L.push(aspLine(l.a, undefined, undefined, l)));
   return L.join('\n');
 }
 
-export function comparisonMarkdown(kind: 'synastry' | 'transits', A: SavedChart, cA: ComputedChart, nameB: string, cB: ComputedChart, cross: Aspect[], whenB?: string): string {
+export function comparisonMarkdown(kind: 'synastry' | 'transits', A: SavedChart, cA: ComputedChart, nameB: string, cB: ComputedChart, cross: Aspect[], whenB?: string, countsA: (id: BodyId) => boolean = () => true, countsB: (id: BodyId) => boolean = () => true): string {
   const L: string[] = [];
   L.push(kind === 'transits' ? `# Transits to ${A.name}'s chart` : `# Synastry: ${A.name} and ${nameB}`, '');
   if (whenB) L.push(`Sky computed for ${whenB}.`, '');
   L.push(`## ${nameB} placements and where they land in ${A.name}'s houses`, '');
-  cB.points.filter((p) => !isAngle(p.id) || kind === 'synastry').forEach((p) => L.push(`- ${POINTS[p.id].name} ${fmtDeg(p.lon)}${p.retro ? ' (R)' : ''}, in ${A.name}'s ${ord(houseOf(p.lon, cA.cusps))} house (${HOUSES[houseOf(p.lon, cA.cusps) - 1].keywords})`));
+  cB.points.filter((p) => countsB(p.id) && (!isAngle(p.id) || kind === 'synastry')).forEach((p) => L.push(`- ${POINTS[p.id].name} ${fmtDeg(p.lon)}${p.retro ? ' (R)' : ''}, in ${A.name}'s ${ord(houseOf(p.lon, cA.cusps))} house (${HOUSES[houseOf(p.lon, cA.cusps) - 1].keywords})`));
   if (kind === 'synastry') {
     // the other direction too: where A lands in B's chart
     L.push('', `## ${A.name} placements and where they land in ${nameB}'s houses`, '');
-    cA.points.forEach((p) => L.push(`- ${POINTS[p.id].name} ${fmtDeg(p.lon)}${p.retro ? ' (R)' : ''}, in ${nameB}'s ${ord(houseOf(p.lon, cB.cusps))} house (${HOUSES[houseOf(p.lon, cB.cusps) - 1].keywords})`));
+    cA.points.filter((p) => countsA(p.id)).forEach((p) => L.push(`- ${POINTS[p.id].name} ${fmtDeg(p.lon)}${p.retro ? ' (R)' : ''}, in ${nameB}'s ${ord(houseOf(p.lon, cB.cusps))} house (${HOUSES[houseOf(p.lon, cB.cusps) - 1].keywords})`));
   }
   const real = cross.filter((a) => !a.echo), echoes = cross.filter((a) => a.echo);
   L.push('', '## Cross-aspects', '');

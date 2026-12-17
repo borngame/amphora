@@ -22,9 +22,9 @@ export const BUILT_IN: BuiltInPreset[] = [
   },
   {
     id: 'builtin-very-tight', name: 'Very tight',
-    description: 'Only the contacts that matter most: tight orbs, personal points only, echoes hidden, minor aspects off, and the weakest third of the aspects hidden.',
+    description: 'Only the contacts that matter most: tight orbs, personal points only, echoes hidden, minor aspects off, and the weakest third of the aspects left out.',
     settings: {
-      ...DEFAULTS, aspectPlanets: 'touches', echoes: 'hide', orbMode: 'tight', intensity: 'both', intensityCut: 'hideWeak',
+      ...DEFAULTS, aspectPlanets: 'touches', echoes: 'hide', orbMode: 'tight', intensity: 'both', strengthCut: 'hideWeak',
       aspects: Object.fromEntries(Object.entries(DEFAULTS.aspects).map(([k]) => [k, ['conjunction', 'opposition', 'trine', 'square', 'sextile'].includes(k)])) as Settings['aspects'],
     },
   },
@@ -49,21 +49,20 @@ export const isBuiltInName = (name: string) => BUILT_IN.some((b) => b.name.toLow
 /* ---- what loading a preset would change ---- */
 
 const LABEL: Partial<Record<keyof Settings, string>> = {
-  orbMode: 'Orbs', aspectPlanets: 'Planet filter', echoes: 'Synastry echoes', echoOrb: 'Echoes shared within', intensity: 'Intensity visualizer',
-  intensityCut: 'Weaker aspects', mirrors: 'Mirrored aspects', aspectsToAcAxis: 'Aspects to the AC–DC axis', aspectsToMcAxis: 'Aspects to the MC–IC axis',
+  orbMode: 'Orbs', aspectPlanets: 'Which contacts count', echoes: 'Synastry echoes', echoOrb: 'Echoes shared within', intensity: 'Intensity visualizer',
+  strengthCut: 'Strength', mirrors: 'Mirrored aspects', aspectsToAcAxis: 'Aspects to the AC–DC axis', aspectsToMcAxis: 'Aspects to the MC–IC axis',
   aspectsToNodes: 'Aspects to the nodes', patternAngles: 'Patterns include angles', patternPoints: 'Patterns include nodes & Lilith', patternMinors: 'Minor-aspect patterns',
   stackOrb: 'Repeated contacts within', stackMin: 'Repeated contacts need', stackMinors: 'Repeated contacts count tight minor aspects', showDecans: 'Decans', showDegrees: 'Degree labels', decanSystem: 'Decan rulers',
-  houseSystem: 'House system', detail: 'Wheel view', exportAll: 'Export only filtered aspects', balance: 'Element balance',
+  houseSystem: 'House system', detail: 'Wheel view', balance: 'Element balance',
 };
 const VALUE: Record<string, string> = {
   tight: 'Tight', standard: 'Standard', wide: 'Wide', all: 'All', touches: 'Personal+', personal: 'Personal', show: 'Show', dim: 'Dim', hide: 'Hide',
-  none: 'Off', weights: 'Weights', rarity: 'Rarity', both: 'Both', hideWeak: 'Hide weakest', strongest: 'Only strongest',
+  none: 'Off', weights: 'Weights', rarity: 'Rarity', both: 'Both', hideWeak: 'Drop the weakest third', strongest: 'Strongest quarter only',
   placidus: 'Placidus', whole: 'Whole sign', equal: 'Equal', porphyry: 'Porphyry', chaldean: 'Chaldean', triplicity: 'Triplicity',
   simple: 'Simple', aspects: 'Aspects', weighted: 'Weighted', basic: 'Basic',
 };
 const show = (k: keyof Settings, v: unknown) => {
   if (k === 'mirrors') return v ? 'both ends' : 'one line';
-  if (k === 'exportAll') return v ? 'Off' : 'On'; // the control asks the opposite question
   if (k === 'stackOrb' || k === 'echoOrb') return `${v}°`;
   if (k === 'stackMin') return `${v} contacts`;
   if (typeof v === 'boolean') return v ? 'On' : 'Off';
