@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { axisOn } from '../astro/axes';
+import { AXIS_NAME, axisKey, axisOn } from '../astro/axes';
 import { BUILT_IN, isBuiltInName, presetChanges } from '../lib/presets';
 import type { AspectId, BodyId, ChartInput, OrbMode, SavedChart, Settings, SettingsPreset } from '../astro/types';
 import { ASPECTS, LUMINARY_BONUS, ORB_SCALE, aspectDef, isAngle } from '../astro/aspects';
@@ -693,14 +693,22 @@ export interface GridProps {
   /** the full list behind the aspect-balance notes, when aspects is filtered */
   profile?: Aspect[];
   rowLabel?: string; colLabel?: string;
+  /** axes drawn as one row and column (mirrored aspects as one line): their primary ends, the AC, MC or North Node */
+  axes?: BodyId[];
 }
 
 const PT_COL: Partial<Record<BodyId, string>> = { ASC: '#f2a7bd', MC: '#f2a7bd', DC: '#f2a7bd', IC: '#f2a7bd' };
+/** the other end of each axis, for the merged headers */
+const MIRROR_OF: Partial<Record<BodyId, BodyId>> = { ASC: 'DC', MC: 'IC', NorthNode: 'SouthNode' };
 const ptGlyph = (id: BodyId) => (isAngle(id) ? POINTS[id].glyph : POINTS[id].glyph + '\uFE0E');
 
-export function AspectGrid({ rows, cols, triangular, aspects, rowLabel, colLabel, hideOrbs, onSelect }: GridProps & { hideOrbs?: boolean; onSelect: (s: Selection) => void }) {
+export function AspectGrid({ rows, cols, triangular, aspects, rowLabel, colLabel, axes = [], hideOrbs, onSelect }: GridProps & { hideOrbs?: boolean; onSelect: (s: Selection) => void }) {
+  // a merged axis row holds aspects to either of its ends
+  const at = (id: BodyId) => (axes.includes(axisKey(id)) ? axisKey(id) : id);
   const find = (r: BodyId, c: BodyId) =>
-    aspects.find((a) => (triangular ? (a.a === r && a.b === c) || (a.a === c && a.b === r) : a.a === r && a.b === c));
+    aspects.find((a) => (triangular ? (at(a.a) === r && at(a.b) === c) || (at(a.a) === c && at(a.b) === r) : at(a.a) === r && at(a.b) === c));
+  /** the end an aspect reaches in this row or column, when it's the other end of a merged axis ("IC" in the MC/IC column) */
+  const endIn = (a: Aspect, id: BodyId) => [a.a, a.b].find((e) => at(e) === id && e !== id);
   const used = new Set<AspectId>(aspects.map((a) => a.type));
   const cell = (r: BodyId, c: BodyId) => {
     const a = find(r, c);
@@ -709,12 +717,14 @@ export function AspectGrid({ rows, cols, triangular, aspects, rowLabel, colLabel
     return (
       <button className={`ag-asp g ${a.echo ? 'echo' : ''}`} style={{ color: d.color }} title={`${POINTS[a.a].name} ${info.name.toLowerCase()} ${POINTS[a.b].name}${hideOrbs ? '' : ` · ${a.orb.toFixed(1)}°`}${a.echo ? ' · echo' : ''}`}
         aria-label={`${POINTS[a.a].name} ${info.name} ${POINTS[a.b].name}`} onClick={() => onSelect({ kind: 'aspect', id: a.id })}>
-        {info.glyph + '\uFE0E'}
+        {info.glyph + '\uFE0E'}{(() => { const e = endIn(a, r) ?? endIn(a, c); return e ? <sub className="ag-end">{POINTS[e].glyph.replace('\uFE0E', '')}</sub> : null; })()}
       </button>
     );
   };
   const head = (id: BodyId, who: 'A' | 'B') => (
-    <button className={`ag-pt ${isAngle(id) ? 'txt' : 'g'}`} style={{ color: PT_COL[id] ?? 'var(--ink)' }} title={POINTS[id].name} onClick={() => onSelect({ kind: 'point', id, who })}>{ptGlyph(id)}</button>
+    <button className={`ag-pt ${isAngle(id) ? 'txt' : 'g'}`} style={{ color: PT_COL[id] ?? 'var(--ink)' }} title={axes.includes(id) ? AXIS_NAME[id] ?? POINTS[id].name : POINTS[id].name} onClick={() => onSelect({ kind: 'point', id, who })}>
+      {ptGlyph(id)}{axes.includes(id) && MIRROR_OF[id] ? <span className="ag-axis">/{ptGlyph(MIRROR_OF[id]!)}</span> : null}
+    </button>
   );
   return (
     <div className="ag">

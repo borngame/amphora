@@ -537,3 +537,10 @@ details.pl-fold > summary:hover { color: var(--ink); }
 details.pl-fold > summary .chev { width: 6px; height: 6px; margin: 0 2px 0 1px; border-color: currentColor; border-width: 0 1.5px 1.5px 0; transform: rotate(-45deg); }
 details.pl-fold[open] > summary .chev { transform: rotate(45deg); }
 .pl-fold-cur { margin-left: auto; text-transform: none; letter-spacing: 0; font-weight: 500; color: var(--sign); }
+
+/* Aspect grid: an axis drawn as one row and column */
+.ag-pt { min-width: 30px; width: auto; white-space: nowrap; }
+.ag-axis { font-size: .75em; opacity: .65; margin-left: 1px; }
+.ag-asp { position: relative; }
+/* the other end of a merged axis, when that's where the line goes ("IC" in the MC/IC column) */
+.ag-end { position: absolute; right: 1px; bottom: 1px; font: 600 8px/1 var(--sans); color: var(--dim); }

@@ -4,7 +4,7 @@ import { computeChart } from './astro/ephemeris';
 import { isAngle, natalAspects, synastryAspects } from './astro/aspects';
 import { explain, type Ctx, type Selection } from './astro/interpret';
 import { DEFAULTS } from './lib/defaults';
-import { axisOn, collapseMirrors, mirrorKey } from './astro/axes';
+import { axisKey, axisOn, collapseMirrors, mirrorKey } from './astro/axes';
 import { clearLegacyLocalSettings, legacyLocalSettings, newId, normalizeSettings } from './lib/storage';
 import { signOut, type User } from 'firebase/auth';
 import { auth } from './lib/firebase';
@@ -259,6 +259,23 @@ export default function App({ user }: { user: User }) {
 
   const natalAsp = useMemo(() => (A ? natalAspects(aspectable(A.points.filter((p) => visible(p.id))), settings.orbMode, settings.aspects) : []), [A, settings.planets, settings.orbMode, settings.aspects, ...axisDeps, mode]);
   /** A's own aspects with every point, hidden ones included */
+  /**
+   * The summary's aspect grid, drawn the way the wheel is: with mirrored aspects as one line, each axis is one
+   * row and column (named "AC/DC") holding the end the wheel draws; with both ends, every end keeps its own.
+   */
+  const gridProps = () => {
+    const ids = (ps: typeof presentA) => aspectable(ps).map((p) => p.id);
+    const one = !settings.mirrors;
+    // an axis merges only when both its ends are there; the merged row keeps the primary end's id
+    const merge = (list: BodyId[]) => (one ? list.filter((id) => axisKey(id) === id || !list.includes(axisKey(id))) : list);
+    const merged = (list: BodyId[]) => (one ? list.filter((id) => axisKey(id) !== id && list.includes(axisKey(id))).map(axisKey) : []);
+    if (single) {
+      const r = ids(presentA);
+      return { rows: merge(r), cols: [], triangular: true, axes: merged(r), aspects: one ? collapseMirrors(fullNatalA, false, settings.axisEnds) : fullNatalA, profile: fullNatalA };
+    }
+    const r = ids(presentA), c = ids(presentB ?? []);
+    return { rows: merge(r), cols: merge(c), triangular: false, axes: [...new Set([...merged(r), ...merged(c)])], aspects: one ? collapseMirrors(fullCross, true, settings.axisEnds) : fullCross, rowLabel: chartA!.name, colLabel: chartB!.name };
+  };
   const fullNatalA = useMemo(() => (A ? natalAspects(aspectable(presentA), settings.orbMode, settings.aspects) : []), [A, presentA, settings.orbMode, settings.aspects, ...axisDeps]);
   const skyLabel = skyAt ? DateTime.fromISO(skyAt).setZone(baseChart?.input.tz ?? 'UTC').toFormat("d LLL yyyy, h:mm a") : '';
   /** What the summary and export list: everything, or exactly what the aspect filters let through. */
@@ -416,7 +433,7 @@ export default function App({ user }: { user: User }) {
       {dialog === 'saved' && <SavedList charts={charts} privacy={settings.privacy} activeId={chartA?.id} onClose={() => setDialog(null)} onOpen={(id) => { setActiveId(id); setSyn(null); setComp(null); setSkyAt(null); setSel(null); setDialog(null); setRight(false); }} onDelete={(id) => { removeChart(user.uid, id).catch(failed); if (syn && (syn.a === id || syn.b === id)) setSyn(null); if (comp && (comp.a === id || comp.b === id)) setComp(null); }} />}
       {dialog === 'synastry' && <SynastryPicker charts={charts} onClose={() => setDialog(null)} onGo={(a, b) => { setSyn({ a, b }); setComp(null); setSkyAt(null); setSel(null); setDialog(null); setRight(false); }} />}
       {dialog === 'composite' && <SynastryPicker title="Composite" goLabel="Draw composite" labelA="First chart" labelB="Second chart" charts={charts} onClose={() => setDialog(null)} onGo={(a, b) => { setComp({ a, b }); setSyn(null); setSkyAt(null); setSel(null); setDialog(null); setRight(false); }} />}
-      {dialog === 'summary' && ctx && (() => { const sp = summaryProps(); return sp && <SummaryModal {...sp} patterns={fullPatterns} stacks={fullStacks} filtered={!settings.exportAll} onFiltered={(v) => set({ exportAll: !v })} names={ctx} balance={settings.balance} onBalance={(b) => set({ balance: b })} noHouses={mode === 'sky'} privacy={settings.privacy} birth={mode === 'natal' ? chartA?.input : undefined} grid={single ? { rows: aspectable(presentA).map((p) => p.id), cols: [], triangular: true, aspects: fullNatalA, profile: fullNatalA } : { rows: aspectable(presentA).map((p) => p.id), cols: aspectable(presentB ?? []).map((p) => p.id), triangular: false, aspects: fullCross, rowLabel: chartA!.name, colLabel: chartB!.name }} onSelect={(x) => { if (single && x.kind === 'aspect' && settings.detail === 'simple') set({ detail: 'aspects' }); setSel(onWheel(x)); setDialog(null); }} onClose={() => setDialog(null)} />; })()}
+      {dialog === 'summary' && ctx && (() => { const sp = summaryProps(); return sp && <SummaryModal {...sp} patterns={fullPatterns} stacks={fullStacks} filtered={!settings.exportAll} onFiltered={(v) => set({ exportAll: !v })} names={ctx} balance={settings.balance} onBalance={(b) => set({ balance: b })} noHouses={mode === 'sky'} privacy={settings.privacy} birth={mode === 'natal' ? chartA?.input : undefined} grid={gridProps()} onSelect={(x) => { if (single && x.kind === 'aspect' && settings.detail === 'simple') set({ detail: 'aspects' }); setSel(onWheel(x)); setDialog(null); }} onClose={() => setDialog(null)} />; })()}
       {dialog === 'patterns' && <PatternsModal patterns={patterns} stacks={stacks} names={ctx} selected={sel?.kind === 'pattern' ? sel.key : undefined} onSelect={(x) => { setSel(x); setDialog(null); if (single && settings.detail === 'simple') set({ detail: 'aspects' }); }} onClose={() => setDialog(null)} />}
       {dialog === 'aspects' && (
         <AspectsModal aspects={wheelAspects} total={count.total} hiddenBy={count.hidden} nameA={single ? undefined : chartA?.name} nameB={single ? undefined : chartB?.name} whoA={single ? undefined : `${chartA?.name}'s`} whoB={single ? undefined : mode === 'transits' ? 'transiting' : `${chartB?.name}'s`} hideOrbs={settings.privacy && single}
