@@ -349,6 +349,13 @@ function rolesText(a: Aspect, ctx: Ctx): string | null {
   return `${recName} may feel ${POINTS[actId].felt}. ${actName} may end up as ${POINTS[actId].role}. ${tone}`;
 }
 
+const SLOW = new Set<BodyId>(['Uranus', 'Neptune', 'Pluto']);
+/** Natal only: an aspect between two of the slow outer planets lasts for years, so a whole generation is born with it */
+function generationalNote(a: Aspect, ctx: Ctx): string {
+  if (ctx.B || ctx.transit || ctx.subject || !SLOW.has(a.a) || !SLOW.has(a.b)) return '';
+  return ` ${cap(theName(a.a))} and ${theName(a.b)} move so slowly that this aspect lasts for years, and everyone born around the same time has it. It describes your generation more than you. It becomes personal through the houses these planets sit in and their contacts with your Sun, Moon, Ascendant and inner planets.`;
+}
+
 export function explainAspect(id: string, ctx: Ctx): Explanation | null {
   const a = ctx.aspects.find((x) => x.id === id); if (!a) return null;
   const cA = ctx.A, cB = ctx.B ?? ctx.A;
@@ -381,7 +388,7 @@ export function explainAspect(id: string, ctx: Ctx): Explanation | null {
       ]),
     { label: 'How it fits together', text: `${ctx.transit
       ? `${cap(POINTS[a.a].noun)} and transiting ${theName(a.b)} ${info.connector}.`
-      : `${cap(poss(POINTS[a.a].noun, ctx, ownA))} and ${poss(POINTS[a.b].noun, ctx, ownB)} ${info.connector}.`} ${elementRelation(signOf(p.lon), signOf(q.lon), a.type)}` },
+      : `${cap(poss(POINTS[a.a].noun, ctx, ownA))} and ${poss(POINTS[a.b].noun, ctx, ownB)} ${info.connector}.`} ${elementRelation(signOf(p.lon), signOf(q.lon), a.type)}${generationalNote(a, ctx)}` },
     { label: 'Which way it runs', tone: 'aspect', text: directionText(a, ctx) },
   ];
   if (rarityOn(ctx)) {
