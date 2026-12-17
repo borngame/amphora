@@ -23,6 +23,8 @@ interface Props {
   patterns?: Pattern[];
   /** Intensity visualizer: brighter = stronger or rarer */
   intensity?: Intensity | null;
+  /** an info card is open: on a phone, where it covers the lower half, the whole wheel moves into the space above it */
+  cardOpen?: boolean;
 }
 
 const C = 500, R0 = 492, RS_SIMPLE = 434, RS_ASPECTS = 450;
@@ -97,7 +99,7 @@ function SunMark({ x, y, size, color }: { x: number; y: number; size: number; co
 }
 const isText = (id: string) => id === 'ASC' || id === 'MC' || id === 'DC' || id === 'IC';
 
-export default function Wheel({ A, B, pointsA, pointsB, aspects, settings, sel, onSelect, centerLabel, noHouses, patterns, intensity }: Props) {
+export default function Wheel({ A, B, pointsA, pointsB, aspects, settings, sel, onSelect, centerLabel, noHouses, patterns, intensity, cardOpen }: Props) {
   /* ---- zoom & pan: scroll or pinch to zoom around the pointer, drag to move ---- */
   const svgRef = useRef<SVGSVGElement>(null);
   // The square in the page layout is only an anchor: it says where the wheel sits at 1x.
@@ -123,6 +125,28 @@ export default function Wheel({ A, B, pointsA, pointsB, aspects, settings, sel, 
     return () => { ro.disconnect(); window.removeEventListener('resize', measure); window.removeEventListener('scroll', measure, { capture: true }); };
   }, []);
   const [view, setViewState] = useState<View>({ k: 1, x: C, y: C });
+  // phones: the box between the header and an open info card
+  const [fit, setFit] = useState<typeof box | null>(null);
+  const fitRef = useRef(fit); fitRef.current = fit;
+  useEffect(() => {
+    if (!cardOpen) { setFit(null); return; }
+    let ro: ResizeObserver | null = null, raf = 0;
+    const measure = () => {
+      const card = document.querySelector('.info'), top = document.querySelector('.top');
+      if (!card || window.innerWidth > 860) { setFit(null); return; }
+      const t = (top?.getBoundingClientRect().bottom ?? 0) + 6, b = card.getBoundingClientRect().top - 6;
+      const size = Math.min(window.innerWidth - 16, b - t);
+      setFit(size > 80 ? { cx: window.innerWidth / 2, cy: (t + b) / 2, size, vw: window.innerWidth, vh: window.innerHeight } : null);
+    };
+    // the card mounts in the same render: measure once it's on screen, then follow its height
+    raf = requestAnimationFrame(() => {
+      measure();
+      const card = document.querySelector('.info');
+      if (card) { ro = new ResizeObserver(measure); ro.observe(card); }
+    });
+    window.addEventListener('resize', measure);
+    return () => { cancelAnimationFrame(raf); ro?.disconnect(); window.removeEventListener('resize', measure); };
+  }, [cardOpen]);
   // combined lines: hover count, and the pick-one list on click
   const [tip, setTip] = useState<{ x: number; y: number; n: number } | null>(null);
   const [pop, setPop] = useState<{ x: number; y: number; ids: string[] } | null>(null);
@@ -156,6 +180,7 @@ export default function Wheel({ A, B, pointsA, pointsB, aspects, settings, sel, 
     const el = svgRef.current; if (!el) return;
     const onWheel = (e: WheelEvent) => {
       e.preventDefault(); // the wheel zooms the chart instead of scrolling the page
+      if (fitRef.current) return; // fitted above a card: no zooming until it closes
       const unit = e.deltaMode === 1 ? 0.05 : e.deltaMode === 2 ? 1 : 0.0018;
       const v = viewRef.current;
       setView(viewPinning(toWheel(e.clientX, e.clientY), e.clientX, e.clientY, v.k * Math.exp(-e.deltaY * unit)));
@@ -183,7 +208,7 @@ export default function Wheel({ A, B, pointsA, pointsB, aspects, settings, sel, 
   };
   const onPointerMove = (e: React.PointerEvent) => {
     const g = gesture.current;
-    if (!g || !pointers.current.has(e.pointerId)) return;
+    if (!g || !pointers.current.has(e.pointerId) || fitRef.current) return;
     pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
     const c = centroid();
     if (!g.moved && pointers.current.size < 2 && Math.hypot(c.x - g.sx, c.y - g.sy) < 5) return; // still just a click
@@ -199,9 +224,12 @@ export default function Wheel({ A, B, pointsA, pointsB, aspects, settings, sel, 
     }
     if (pointers.current.size) startGesture(); else gesture.current = null;
   };
-  // window-sized viewBox: wheel unit view.x sits at the anchor's centre, at view.k times the 1x scale
-  const upp = 1000 / (Math.max(1, box.size) * view.k); // wheel units per screen pixel
-  const viewBox = `${view.x - box.cx * upp} ${view.y - box.cy * upp} ${Math.max(1, box.vw) * upp} ${Math.max(1, box.vh) * upp}`;
+  // window-sized viewBox: wheel unit view.x sits at the anchor's centre, at view.k times the 1x scale.
+  // With a card open on a phone, the whole wheel is drawn in the space above the card instead;
+  // your own zoom is kept and comes back when the card closes.
+  const rbox = fit ?? box, rview: View = fit ? { k: 1, x: C, y: C } : view;
+  const upp = 1000 / (Math.max(1, rbox.size) * rview.k); // wheel units per screen pixel
+  const viewBox = `${rview.x - rbox.cx * upp} ${rview.y - rbox.cy * upp} ${Math.max(1, rbox.vw) * upp} ${Math.max(1, rbox.vh) * upp}`;
 
   const selPattern = sel?.kind === 'pattern' ? patterns?.find((p) => p.key === sel.key) : undefined;
   const inPattern = (id: string, who: 'A' | 'B') => !!selPattern?.members.some((m) => m.id === id && m.who === who);
@@ -327,7 +355,8 @@ export default function Wheel({ A, B, pointsA, pointsB, aspects, settings, sel, 
 
   // --- selected pattern: its shape, drawn on the inner circle
   if (selPattern && selPattern.type !== 'stellium') {
-    const pts = [...selPattern.members].sort((x, y) => norm(x.lon - asc) - norm(y.lon - asc)).map((m) => xy(endLon(m.id, m.who, m.lon), rA).join(',')).join(' ');
+    // one vertex per corner: a conjunct pair sharing a corner shouldn't bend the shape
+    const pts = (selPattern.corners ?? selPattern.members.map((m) => [m])).map((c) => c[0]).sort((x, y) => norm(x.lon - asc) - norm(y.lon - asc)).map((m) => xy(endLon(m.id, m.who, m.lon), rA).join(',')).join(' ');
     els.push(<polygon key="pat" points={pts} fill="#ff8a6522" stroke="#ff8a65" strokeWidth={2} strokeDasharray="6 5" />);
     if (selPattern.empty && !selPattern.empty.filled) {
       const [ex, ey] = xy(selPattern.empty.lon, rA);
@@ -553,7 +582,7 @@ export default function Wheel({ A, B, pointsA, pointsB, aspects, settings, sel, 
 
   return (
     <div className="wheel-box" ref={anchorRef}>
-      <svg ref={svgRef} viewBox={viewBox} className={`wheel ${view.k > 1 ? 'zoomed' : ''}`} style={{ visibility: box.size ? 'visible' : 'hidden' }}
+      <svg ref={svgRef} viewBox={viewBox} className={`wheel ${rview.k > 1 ? 'zoomed' : ''}`} style={{ visibility: rbox.size ? 'visible' : 'hidden' }}
         onClick={() => onSelect(null)} role="img" aria-label="Chart wheel"
         onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={onPointerUp}
         onClickCapture={(e) => { if (swallowClick.current) { swallowClick.current = false; e.stopPropagation(); e.preventDefault(); } }}
@@ -580,7 +609,7 @@ export default function Wheel({ A, B, pointsA, pointsB, aspects, settings, sel, 
           </div>
         </>
       )}
-      {view.k > 1.01 && (
+      {view.k > 1.01 && !fit && (
         <div className="zoom-ctl">
           <span>{view.k < 9.95 ? view.k.toFixed(1) : '10'}×</span>
           <button onClick={() => setView({ k: 1, x: C, y: C })} aria-label="Reset zoom" title="Reset zoom">Reset</button>

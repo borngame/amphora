@@ -1,6 +1,7 @@
 import { aspectOdds, oddsSentence, placementOdds, type RarityData } from '../lib/rarity';
 import type { Aspect, AspectId, BodyId, ComputedChart, DecanSystem, Point } from './types';
-import type { Member, Pattern, Stack } from './patterns';
+import { cornersOfPattern, type Member, type Pattern, type Stack } from './patterns';
+import { axisKey } from './axes';
 import { ASPECT_INFO, DIGNITY, ELEMENT_FEEL, ELEMENT_PATTERN, HOUSES, MODALITY_PATTERN, PATTERN_INFO, POINTS, SIGNS } from '../data/meanings';
 import { decanOf, decanRuler } from './decans';
 import { houseOf, norm } from './ephemeris';
@@ -39,6 +40,8 @@ export interface Ctx {
   patterns?: Pattern[];
   /** synastry: planets hit by three or more of the other person's planets */
   stacks?: Stack[];
+  /** how close a contact must be to count towards a main thread */
+  stackOrb?: number;
   /** birth-frequency tables (loaded lazily); latitudes for the Ascendant's odds */
   rarity?: RarityData; latA?: number; latB?: number;
 }
@@ -123,8 +126,12 @@ function aspectItem(a: Aspect, ctx: Ctx, from: BodyId, fromWho: 'A' | 'B') {
   const otherWho: 'A' | 'B' = ctx.B ? (fromWho === 'A' ? 'B' : 'A') : 'A';
   const owner = ctx.B && !ctx.transit ? `${otherWho === 'A' ? ctx.nameA : ctx.nameB}'s ` : ctx.transit && otherWho === 'B' ? 'transiting ' : '';
   const info = ASPECT_INFO[a.type];
-  return `${la(a.id, info.name, a.type)} ${owner}${lp(otherId, otherWho)}${showOrb(ctx) ? ` · ${a.orb.toFixed(1)}°` : ''}${a.echo ? ' · echo' : ''}`;
+  // reached through the other end of an axis (an aspect drawn to the DC, on the Ascendant's card)
+  const ownEnd = ctx.B ? (fromWho === 'A' ? a.a : a.b) : a.a === otherId ? a.b : a.a;
+  const via = ownEnd !== from ? ` · to the ${shortPoint(ownEnd)}` : '';
+  return `${la(a.id, info.name, a.type)} ${owner}${lp(otherId, otherWho)}${showOrb(ctx) ? ` · ${a.orb.toFixed(1)}°` : ''}${via}${a.echo ? ' · echo' : ''}`;
 }
+const shortPoint = (id: BodyId) => ({ ASC: 'AC', MC: 'MC', DC: 'DC', IC: 'IC' } as Record<string, string>)[id] ?? POINTS[id].name;
 
 /** why a synastry contact is only an echo of something one person already has */
 function echoText(a: Aspect, ctx: Ctx) {
@@ -191,14 +198,27 @@ export function explainPoint(sel: { id: BodyId; who: 'A' | 'B' }, ctx: Ctx): Exp
 
   const inPatterns = (ctx.patterns ?? []).filter((pt) => pt.members.some((m) => m.id === p.id && m.who === sel.who));
   if (inPatterns.length) sections.push({ label: 'Part of a pattern', tone: 'aspect', text: '', items: inPatterns.map((pt) => {
-    const others = pt.members.filter((m) => !(m.id === p.id && m.who === sel.who)).map((m) => memberName(m, ctx));
-    const role = pt.apex && pt.apex.id === p.id && pt.apex.who === sel.who ? `, as its ${FOCAL[pt.type]}` : '';
-    return `${lx(pt.key, `${aOrAn(PATTERN_INFO[pt.type].name)} ${PATTERN_INFO[pt.type].name}`)} with ${listJoin(others)}${role}.`;
+    const cs = cornersOfPattern(pt), me = (m: Member) => m.id === p.id && m.who === sel.who;
+    const mine = cs.find((c) => c.some(me))!, partners = mine.filter((m) => !me(m));
+    const others = cs.filter((c) => c !== mine).map((c) => cornerName(c, ctx));
+    const role = pt.apex && mine.includes(pt.apex) ? `, as its ${FOCAL[pt.type]}` : '';
+    const shared = partners.length ? `, sharing a corner with ${listJoin(partners.map((m) => memberName(m, ctx)))}` : '';
+    return `${lx(pt.key, `${aOrAn(PATTERN_INFO[pt.type].name)} ${PATTERN_INFO[pt.type].name}`)} with ${listJoin(others)}${role}${shared}.`;
   }) });
-  const stack = (ctx.stacks ?? []).find((s) => s.target.id === p.id && s.target.who === sel.who);
-  if (stack) sections.push({ label: 'A main thread', tone: 'aspect', text: `${stack.from.length} of ${sel.who === 'A' ? ctx.nameB : ctx.nameA}'s planets (${listJoin(stack.from.map((m) => memberName(m, ctx)))}) aspect this ${info.name}. That makes it one of the threads the relationship keeps coming back to: ${poss(info.noun, ctx, owner)} keeps getting switched on.` });
+  // Contacts in three groups: the ones a main thread counts, the other real ones, and echoes last.
+  const stack = (ctx.stacks ?? []).find((s) => s.target.who === sel.who && axisKey(s.target.id) === axisKey(p.id));
+  const otherName = sel.who === 'A' ? ctx.nameB : ctx.nameA;
   const mine = ctx.aspects.filter((a) => (ctx.B ? (sel.who === 'A' ? a.a === p.id : a.b === p.id) : a.a === p.id || a.b === p.id));
-  if (mine.length) sections.push({ label: ctx.B ? 'Contacts with the other chart' : 'Aspects', tone: 'aspect', text: '', items: mine.map((a) => aspectItem(a, ctx, p.id, sel.who)) });
+  const counted = stack?.via ?? [];
+  const isCounted = (a: Aspect) => counted.some((c) => c.id === a.id);
+  const rest = mine.filter((a) => !isCounted(a) && !a.echo), echoes = mine.filter((a) => a.echo);
+  const item = (a: Aspect) => aspectItem(a, ctx, p.id, sel.who);
+  if (stack) {
+    const orbText = `${ctx.stackOrb ?? 4}°`;
+    sections.push({ label: 'A main thread', tone: 'aspect', text: `${stack.via.length} of ${otherName}'s points reach this ${info.name} closely (a conjunction, opposition, square, trine or sextile within ${orbText}). That makes it one of the threads the relationship keeps coming back to: ${poss(info.noun, ctx, owner)} keeps getting switched on.`, items: counted.map(item) });
+  }
+  if (rest.length) sections.push({ label: stack ? 'Other contacts' : ctx.B ? 'Contacts with the other chart' : 'Aspects', tone: 'aspect', text: stack ? 'Wider, or minor aspects: real, but not part of the thread.' : '', items: rest.map(item) });
+  if (echoes.length) sections.push({ label: 'Echoes', tone: 'aspect', text: 'These only repeat an aspect one of you was born with, because you share a planet position. Background, not the pair.', items: echoes.map((a) => item(a).replace(/ · echo$/, '')) });
   const odds = rarityOn(ctx) ? placementOdds(ctx.rarity!, p.id, si, sel.who === 'B' ? ctx.latB : ctx.latA) : null;
   if (odds) sections.push({ label: 'How common', text: oddsSentence(odds, ctx.rarity!.window) });
 
@@ -382,6 +402,12 @@ const FOCAL: Partial<Record<Pattern['type'], string>> = { tsquare: 'apex', yod: 
 const aOrAn = (w: string) => (/^[aeiou]/i.test(w) ? 'An' : 'A');
 const listJoin = (xs: string[]) => (xs.length < 3 ? xs.join(' and ') : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`);
 /** a pattern member as a link, with its owner in synastry */
+/** a pattern corner: one point, or conjunct points named together ("Sam's Sun + Mercury") */
+function cornerName(c: Member[], ctx: Ctx) {
+  const same = c.every((m) => m.who === c[0].who);
+  return c.map((m, i) => (same && i > 0 ? lp(m.id, m.who) : memberName(m, ctx))).join(' + ');
+}
+
 function memberName(m: { id: BodyId; who: 'A' | 'B' }, ctx: Ctx) {
   return ctx.B && !ctx.transit ? `${m.who === 'A' ? ctx.nameA : ctx.nameB}'s ${lp(m.id, m.who)}` : ctx.transit && m.who === 'B' ? `transiting ${lp(m.id, 'B')}` : lp(m.id, m.who);
 }
@@ -397,7 +423,9 @@ export function explainPattern(key: string, ctx: Ctx): Explanation | null {
     return `${memberName(m, ctx)} ${ls(si)}${houses && m.id !== 'ASC' ? ` (${lh(h, String(h))})` : ''}${focal}`;
   };
   const sections: Section[] = [{ label: info.name, tone: 'aspect', text: info.description }];
-  sections.push({ label: 'Who is in it', tone: 'planet', text: '', items: pt.members.map(where) });
+  const cs = cornersOfPattern(pt);
+  const paired = pt.type !== 'stellium' && cs.some((c) => c.length > 1);
+  sections.push({ label: 'Who is in it', tone: 'planet', text: paired ? 'Points joined with + are conjunct, so they share one corner and act together there.' : '', items: pt.type === 'stellium' ? pt.members.map(where) : cs.map((c) => c.map(where).join(' + ')) });
   if (pt.type === 'stellium') {
     const s = pt.sign != null ? SIGNS[pt.sign] : undefined;
     const parts: string[] = [];
@@ -407,10 +435,10 @@ export function explainPattern(key: string, ctx: Ctx): Explanation | null {
     sections.push({ label: 'How it fits together', text: parts.join(' ') });
   }
   if (pt.apex) {
-    const a = pt.apex, others = pt.members.filter((m) => !(m.id === a.id && m.who === a.who));
+    const a = pt.apex, apexCorner = cs.find((c) => c.includes(a)) ?? [a], others = cs.filter((c) => c !== apexCorner).flat();
     const h = a.who === 'B' && ctx.B ? houseOf(a.lon, ctx.A.cusps) : a.house;
     const arena = houses && a.id !== 'ASC' ? ` It plays out ${HOUSES[h - 1].arena}.` : '';
-    sections.push({ label: `The ${FOCAL[pt.type]}: ${lp(a.id, a.who)}`, tone: 'planet', text: `${cap(memberName(a, ctx))} is ${info.focal}. What ${listJoin(others.map((m) => memberName(m, ctx)))} stir up gets channelled through ${theName(a.id)} (${POINTS[a.id].keywords}).${arena}` });
+    sections.push({ label: `The ${FOCAL[pt.type]}: ${lp(a.id, a.who)}`, tone: 'planet', text: `${cap(cornerName(apexCorner, ctx))} ${apexCorner.length > 1 ? 'are' : 'is'} ${info.focal}. What ${listJoin(others.map((m) => memberName(m, ctx)))} stir up gets channelled through ${theName(a.id)} (${POINTS[a.id].keywords}).${arena}` });
   }
   if (pt.empty?.filled) {
     const f = pt.empty.filled;
@@ -430,7 +458,7 @@ export function explainPattern(key: string, ctx: Ctx): Explanation | null {
   if (notes.length) sections.push({ label: 'Notes', text: notes.join(' ') });
   return {
     title: info.name, glyph: info.symbol,
-    subtitle: `${pt.members.length} ${pt.type === 'stellium' && pt.sign != null ? `planets in ${ls(pt.sign)}` : pt.type === 'stellium' ? `planets in the ${ord(pt.house!)} house` : 'points'}${pt.modality && (pt.type === 'tsquare' || pt.type === 'grandcross') ? ` · ${pt.modality.toLowerCase()}` : ''}${pt.element && (pt.type === 'grandtrine' || pt.type === 'kite') ? ` · ${pt.element.toLowerCase()}` : ''}${pt.cross ? ' · between charts' : ''}`,
+    subtitle: `${paired ? `${cs.length} corners, ` : ''}${pt.members.length} ${pt.type === 'stellium' && pt.sign != null ? `planets in ${ls(pt.sign)}` : pt.type === 'stellium' ? `planets in the ${ord(pt.house!)} house` : 'points'}${pt.modality && (pt.type === 'tsquare' || pt.type === 'grandcross') ? ` · ${pt.modality.toLowerCase()}` : ''}${pt.element && (pt.type === 'grandtrine' || pt.type === 'kite') ? ` · ${pt.element.toLowerCase()}` : ''}${pt.cross ? ' · between charts' : ''}`,
     sections,
   };
 }

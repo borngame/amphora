@@ -2,7 +2,9 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Aspect, SettingsPreset, BodyId, SavedChart, Settings } from './astro/types';
 import { computeChart } from './astro/ephemeris';
 import { isAngle, natalAspects, synastryAspects } from './astro/aspects';
-import { explain, type Ctx } from './astro/interpret';
+import { explain, type Ctx, type Selection } from './astro/interpret';
+import { DEFAULTS } from './lib/defaults';
+import { axisOn, collapseMirrors, mirrorKey } from './astro/axes';
 import { clearLegacyLocalSettings, legacyLocalSettings, newId, normalizeSettings } from './lib/storage';
 import { signOut, type User } from 'firebase/auth';
 import { auth } from './lib/firebase';
@@ -21,12 +23,6 @@ import { POINTS, SIGNS } from './data/meanings';
 import { compositeChart, davisonInput, type CompositeMethod } from './astro/composite';
 import { findPatterns, findStacks } from './astro/patterns';
 
-const DEFAULTS: Settings = {
-  planets: { Sun: true, Moon: true, Mercury: true, Venus: true, Mars: true, Jupiter: true, Saturn: true, Uranus: true, Neptune: true, Pluto: true, NorthNode: true, SouthNode: false, Lilith: true, ASC: true, MC: true, DC: false, IC: false },
-  aspects: { conjunction: true, opposition: true, trine: true, square: true, sextile: true, quincunx: true, semisextile: false, semisquare: false, sesquiquadrate: false, quintile: false },
-  showDecans: false, showDegrees: true, intensity: 'none', intensityCut: 'all', aspectPlanets: 'all', echoes: 'dim', echoOrb: 3, exportAll: true, aspectsToAsc: true, aspectsToMc: true, aspectsToDc: false, aspectsToIc: false, privacy: false, balance: 'weighted',
-  orbMode: 'standard', decanSystem: 'chaldean', houseSystem: 'placidus', detail: 'simple',
-};
 
 type Dialog = null | 'new' | 'saved' | 'synastry' | 'composite' | 'export' | 'import' | 'summary' | 'patterns' | 'aspects';
 
@@ -74,7 +70,7 @@ export default function App({ user }: { user: User }) {
   /** only real setting keys, and never privacy mode: that belongs to the moment, not the preset */
   const presetOf = (s: Partial<Settings>): Partial<Settings> => {
     const out: Record<string, unknown> = {};
-    for (const k of Object.keys(DEFAULTS) as (keyof Settings)[]) if (k !== 'privacy' && s[k] !== undefined) out[k] = s[k];
+    for (const k of Object.keys(DEFAULTS) as (keyof Settings)[]) if (k !== 'privacy' && k !== 'lastPreset' && s[k] !== undefined) out[k] = s[k];
     return out as Partial<Settings>;
   };
   const failed = () => setSyncErr('Couldn\u2019t save to your account. Check your connection and try again.');
@@ -149,30 +145,33 @@ export default function App({ user }: { user: User }) {
   const presentA = useMemo(() => A?.points.filter((p) => present(p.id) && !(mode === 'sky' && isAngle(p.id))) ?? [], [A, mode, settings.planets.SouthNode]);
   const presentB = useMemo(() => B?.points.filter((p) => present(p.id) && !(mode === 'transits' && isAngle(p.id))), [B, mode, settings.planets.SouthNode]);
   /** points hidden in Basic: their aspects and patterns leave the wheel, the overview and filtered exports */
-  const angleAspects = { ASC: settings.aspectsToAsc, MC: settings.aspectsToMc, DC: settings.aspectsToDc, IC: settings.aspectsToIc };
-  // (an angle whose aspects are switched off has none to hide)
-  const hiddenIds = useMemo(() => [...new Set([...presentA, ...(presentB ?? [])].map((p) => p.id).filter((id) => !settings.planets[id] && (!isAngle(id) || angleAspects[id])))], [presentA, presentB, settings.planets, settings.aspectsToAsc, settings.aspectsToMc, settings.aspectsToDc, settings.aspectsToIc]);
-  const aspectable = (ps: typeof pointsA) => ps.filter((p) => !isAngle(p.id) || angleAspects[p.id]);
+  const axisDeps = [settings.aspectsToAcAxis, settings.aspectsToMcAxis, settings.aspectsToNodes];
+  // (a point on an axis whose aspects are switched off has none to hide)
+  const hiddenIds = useMemo(() => [...new Set([...presentA, ...(presentB ?? [])].map((p) => p.id).filter((id) => !settings.planets[id] && axisOn(id, settings)))], [presentA, presentB, settings.planets, ...axisDeps]);
+  const aspectable = (ps: typeof pointsA) => ps.filter((p) => axisOn(p.id, settings));
   // the aspect filters shape the wheel; summaries and exports follow them only when asked (exportAll off)
   const planetFilter = (a: { a: BodyId; b: BodyId }) => settings.aspectPlanets === 'all'
     || (settings.aspectPlanets === 'touches' ? INNER.has(a.a) || INNER.has(a.b) : INNER.has(a.a) && INNER.has(a.b));
-  const crossOf = (pa: typeof pointsA, pb: typeof pointsB) => {
+  const crossOf = (pa: typeof pointsA, pb: typeof pointsB, everyAxis = false) => {
     if (!A) return [];
+    const able = everyAxis ? (ps: typeof pointsA) => ps : aspectable;
     const list = B && pb
-      ? synastryAspects(aspectable(pa), aspectable(pb), settings.orbMode, settings.aspects, mode === 'transits' ? 0.4 : 1, mode === 'transits')
-      : natalAspects(aspectable(pa), settings.orbMode, settings.aspects);
+      ? synastryAspects(able(pa), able(pb), settings.orbMode, settings.aspects, mode === 'transits' ? 0.4 : 1, mode === 'transits')
+      : natalAspects(able(pa), settings.orbMode, settings.aspects);
     if (mode !== 'synastry' || !B) return list;
     // echoes: contacts that only exist because both charts share a planet position
     const natalA = natalAspects(A.points, settings.orbMode, settings.aspects), natalB = natalAspects(B.points, settings.orbMode, settings.aspects);
     return list.map((a) => ({ ...a, echo: findEcho(a, A, B, settings.echoOrb, natalA, natalB) }));
   };
-  const aspectDeps = [A, B, settings.orbMode, settings.aspects, settings.aspectsToAsc, settings.aspectsToMc, settings.aspectsToDc, settings.aspectsToIc, settings.echoOrb, mode];
+  const aspectDeps = [A, B, settings.orbMode, settings.aspects, ...axisDeps, settings.echoOrb, mode];
   /** the visible points' aspects, before the aspect filters */
   const aspectsAll = useMemo(() => crossOf(pointsA, pointsB), [...aspectDeps, pointsA, pointsB]);
   /** every point's aspects, hidden ones included (summary page, unfiltered export) */
   const fullCross = useMemo(() => (hiddenIds.length ? crossOf(presentA, presentB) : aspectsAll), [...aspectDeps, presentA, presentB, hiddenIds.length, aspectsAll]);
-  /** what the wheel shows: the planet filter applied, and echoes hidden if asked */
-  const aspects = useMemo(() => aspectsAll.filter((a) => planetFilter(a) && !(settings.echoes === 'hide' && a.echo)), [aspectsAll, settings.aspectPlanets, settings.echoes]);
+  /** the visible points' aspects with the planet filter applied, and echoes hidden if asked; both ends of each axis */
+  const aspectsRaw = useMemo(() => aspectsAll.filter((a) => planetFilter(a) && !(settings.echoes === 'hide' && a.echo)), [aspectsAll, settings.aspectPlanets, settings.echoes]);
+  /** what the wheel shows: one line per contact unless mirrored aspects are switched on */
+  const aspects = useMemo(() => (settings.mirrors ? aspectsRaw : collapseMirrors(aspectsRaw, !single, settings.axisEnds)), [aspectsRaw, settings.mirrors, single, settings.axisEnds]);
 
   // a pair's patterns are built from contacts that belong to the pair, never from echoes
   const isEcho = (p: { id: BodyId; who: 'A' | 'B' }, q: { id: BodyId; who: 'A' | 'B' }) => {
@@ -184,9 +183,11 @@ export default function App({ user }: { user: User }) {
     A: A!, B: single ? undefined : B,
     // the sky's own Ascendant and Midheaven don't take part in transits
     visible: (id: BodyId, who: 'A' | 'B') => (everything ? !(mode === 'sky' && isAngle(id)) : visible(id)) && !(who === 'B' && mode === 'transits' && isAngle(id)),
-    angles: angleAspects, orbMode: settings.orbMode, enabled: settings.aspects, houses: mode !== 'sky',
+    // an axis switched off for aspects can't make shapes either
+    include: (id: BodyId) => axisOn(id, settings) && (isAngle(id) ? settings.patternAngles : ['NorthNode', 'SouthNode', 'Lilith'].includes(id) ? settings.patternPoints : true),
+    orbMode: settings.orbMode, enabled: settings.aspects, houses: mode !== 'sky',
   });
-  const patternDeps = [A, B, single, mode, settings.planets, settings.aspectsToAsc, settings.aspectsToMc, settings.aspectsToDc, settings.aspectsToIc, settings.orbMode, settings.aspects, settings.echoOrb];
+  const patternDeps = [A, B, single, mode, settings.planets, ...axisDeps, settings.patternAngles, settings.patternPoints, settings.orbMode, settings.aspects, settings.echoOrb];
   /** every pattern of every point, hidden ones included (summary page, unfiltered export) */
   const fullPatterns = useMemo(() => (A ? findPatterns({ ...patternBase(true), skip: isEcho }) : []), patternDeps);
   /** the visible points' patterns, before the planet filter */
@@ -194,14 +195,14 @@ export default function App({ user }: { user: User }) {
   /** the patterns the wheel shows: the planet filter applies to their contacts too */
   const patterns = useMemo(() => (!A ? [] : settings.aspectPlanets === 'all' ? patternsAll
     : findPatterns({ ...patternBase(), skip: (p, q) => isEcho(p, q) || !planetFilter({ a: p.id, b: q.id }) })), [...patternDeps, patternsAll, settings.aspectPlanets]);
-  const fullStacks = useMemo(() => (A && B && mode === 'synastry' ? findStacks(fullCross.filter((a) => !a.echo), A, B) : []), [A, B, mode, fullCross]);
-  const stacks = useMemo(() => (A && B && mode === 'synastry' ? findStacks(aspects.filter((a) => !a.echo), A, B) : []), [A, B, mode, aspects]);
+  const fullStacks = useMemo(() => (A && B && mode === 'synastry' ? findStacks(fullCross.filter((a) => !a.echo), A, B, settings.stackOrb, settings.stackMin) : []), [A, B, mode, fullCross, settings.stackOrb, settings.stackMin]);
+  const stacks = useMemo(() => (A && B && mode === 'synastry' ? findStacks(aspects.filter((a) => !a.echo), A, B, settings.stackOrb, settings.stackMin) : []), [A, B, mode, aspects, settings.stackOrb, settings.stackMin]);
 
   // birth-frequency tables load in the background; they only feed "How common" and the Rarity view
   const [rarity, setRarity] = useState<RarityData | undefined>();
   useEffect(() => { loadRarity().then(setRarity).catch(() => {}); }, []);
 
-  const ctx: Ctx | null = A ? { A, nameA: chartA!.name, B, nameB: chartB?.name, aspects, decanSystem: settings.decanSystem, privacy: settings.privacy, subject: mode === 'sky' ? 'sky' : mode === 'composite' ? 'relationship' : undefined, transit: mode === 'transits', patterns, stacks, rarity, latA: chartA?.input.lat, latB: chartB?.input.lat } : null;
+  const ctx: Ctx | null = A ? { A, nameA: chartA!.name, B, nameB: chartB?.name, aspects, decanSystem: settings.decanSystem, privacy: settings.privacy, subject: mode === 'sky' ? 'sky' : mode === 'composite' ? 'relationship' : undefined, transit: mode === 'transits', patterns, stacks, stackOrb: settings.stackOrb, rarity, latA: chartA?.input.lat, latB: chartB?.input.lat } : null;
 
   // Rarity only describes real people (birth charts, synastry); everything else falls back to Weights
   const intensity = useMemo(() => {
@@ -219,13 +220,46 @@ export default function App({ user }: { user: User }) {
     return list.filter((a) => kept.has(a.id));
   };
   const wheelAspects = useMemo(() => cutWeak(aspects, sel?.kind === 'aspect' ? sel.id : undefined), [aspects, intensity, settings.intensityCut, sel]);
+
+  // The aspect count. The total is every contact the chart makes with your orbs and aspect types:
+  // those decide what counts as an aspect. Everything else that keeps one off the wheel is a filter,
+  // and each hidden contact is put down to the first filter that removes it, so the numbers add up.
+  // A contact is one line on the wheel: both ends of an axis count once unless mirrored aspects are on.
+  const universe = useMemo(() => crossOf(presentA, presentB, true), [...aspectDeps, presentA, presentB]);
+  const count = useMemo(() => {
+    const unit = (a: Aspect) => (settings.mirrors ? a.id : mirrorKey(a, !single));
+    const shown = new Set(wheelAspects.map(unit));
+    const groups = new Map<string, Aspect[]>();
+    for (const a of universe) groups.set(unit(a), [...(groups.get(unit(a)) ?? []), a]);
+    const filter = settings.aspectPlanets === 'touches' ? 'Personal+' : 'Personal';
+    const why = [
+      'to points hidden in Basic', 'by axes switched off in Angles and nodes', `by the ${filter} planet filter`, 'as hidden echoes', 'by the weaker-aspects slider',
+    ];
+    const stage = (a: Aspect) => !visible(a.a) || !visible(a.b) ? 0 : !axisOn(a.a, settings) || !axisOn(a.b, settings) ? 1
+      : !planetFilter(a) ? 2 : settings.echoes === 'hide' && a.echo ? 3 : 4;
+    const hidden = new Map<string, number>();
+    for (const [k, g] of groups) {
+      if (shown.has(k)) continue;
+      // the copy that got furthest decides why (an aspect to a hidden AC whose DC copy was filtered: the filter)
+      const r = why[Math.max(...g.map(stage))];
+      hidden.set(r, (hidden.get(r) ?? 0) + 1);
+    }
+    return { total: groups.size, shown: shown.size, hidden: why.filter((r) => hidden.has(r)).map((r) => [r, hidden.get(r)!] as [string, number]) };
+  }, [universe, wheelAspects, settings.mirrors, settings.planets, settings.aspectPlanets, settings.echoes, single, ...axisDeps]);
+  /** the summary lists both ends of each axis; the wheel may draw only one: open the one it draws */
+  const onWheel = (x: Selection): Selection => {
+    if (x.kind !== 'aspect' || aspects.some((a) => a.id === x.id)) return x;
+    const raw = [...fullCross, ...fullNatalA].find((a) => a.id === x.id);
+    const kept = raw && aspects.find((a) => mirrorKey(a, !single) === mirrorKey(raw, !single));
+    return kept ? { kind: 'aspect', id: kept.id } : x;
+  };
   const ex = sel && ctx ? explain(sel, ctx) : null;
 
   const saveChart = (c: SavedChart) => { cloudSave(user.uid, c).catch(failed); setActiveId(c.id); setSyn(null); setComp(null); setSkyAt(null); setSel(null); setDialog(null); setRight(false); };
 
-  const natalAsp = useMemo(() => (A ? natalAspects(aspectable(A.points.filter((p) => visible(p.id))), settings.orbMode, settings.aspects) : []), [A, settings.planets, settings.orbMode, settings.aspects, settings.aspectsToAsc, settings.aspectsToMc, settings.aspectsToDc, settings.aspectsToIc, mode]);
+  const natalAsp = useMemo(() => (A ? natalAspects(aspectable(A.points.filter((p) => visible(p.id))), settings.orbMode, settings.aspects) : []), [A, settings.planets, settings.orbMode, settings.aspects, ...axisDeps, mode]);
   /** A's own aspects with every point, hidden ones included */
-  const fullNatalA = useMemo(() => (A ? natalAspects(aspectable(presentA), settings.orbMode, settings.aspects) : []), [A, presentA, settings.orbMode, settings.aspects, settings.aspectsToAsc, settings.aspectsToMc, settings.aspectsToDc, settings.aspectsToIc]);
+  const fullNatalA = useMemo(() => (A ? natalAspects(aspectable(presentA), settings.orbMode, settings.aspects) : []), [A, presentA, settings.orbMode, settings.aspects, ...axisDeps]);
   const skyLabel = skyAt ? DateTime.fromISO(skyAt).setZone(baseChart?.input.tz ?? 'UTC').toFormat("d LLL yyyy, h:mm a") : '';
   /** What the summary and export list: everything, or exactly what the aspect filters let through. */
   const recordFilter = () => {
@@ -244,8 +278,14 @@ export default function App({ user }: { user: User }) {
     return {
       active,
       /** natal lists; `main` is the chart the wheel draws, the only one the intensity ranking covers */
-      natal: (full: Aspect[], shown: Aspect[], main: boolean) => (!active ? full : main ? cutWeak(shown.filter(keep)) : shown.filter(planetFilter)),
-      cross: !active ? fullCross : cutWeak(aspects),
+      natal: (full: Aspect[], shown: Aspect[], main: boolean) => {
+        if (!active) return full;
+        if (!main) return shown.filter(planetFilter);
+        // the strength cut is made on the wheel's one-line-per-contact list; mirrors of what survives come along
+        const kept = new Set(cutWeak(collapseMirrors(shown.filter(keep), false, settings.axisEnds)).map((a) => mirrorKey(a, false)));
+        return shown.filter((a) => keep(a) && kept.has(mirrorKey(a, false)));
+      },
+      cross: !active ? fullCross : (() => { const kept = new Set(cutWeak(aspects).map((a) => mirrorKey(a, true))); return aspectsRaw.filter((a) => kept.has(mirrorKey(a, true))); })(),
       patterns: active ? patterns : fullPatterns,
       stacks: active ? stacks : fullStacks,
       note: active ? `> Note: this export follows the chart's aspect filters: ${parts.join('; ')}. The aspect-balance notes still describe the full chart.\n\n` : '',
@@ -262,7 +302,7 @@ export default function App({ user }: { user: User }) {
     if (mode === 'composite') return { title: `${chartA.name} composite`, summary: buildSummary(A, false, basic), markdown: note + chartMarkdown(chartA, A, natA, { title: `Composite chart: ${chartA.name}`, intro: [compMethod === 'davison' ? 'Davison composite: a real chart cast for the midpoint in time and space between both births.' : 'Midpoint composite: each point is the midpoint of the two natal positions; houses derived from the composite Midheaven at the average birth latitude.'] }, basic, fullNatalA) + patternsMarkdown(patRec, stackRec, ctx), prompt: COMPOSITE_PROMPT };
     if (mode === 'sky') return { title: 'Sky now', summary: buildSummary(A, true, basic), markdown: note + chartMarkdown(chartA, A, natA, { title: `The sky at ${skyLabel}`, intro: ['Planets in signs only: houses and angles depend on a location, so they are left out.'], noHouses: true }, basic, fullNatalA) + patternsMarkdown(patRec, stackRec, ctx), prompt: SKY_PROMPT };
     const md = note + comparisonMarkdown(mode as 'synastry' | 'transits', chartA, A, chartB!.name, B!, f.cross, mode === 'transits' ? `${skyLabel} (${chartA.input.tz})` : undefined) + patternsMarkdown(patRec, stackRec, ctx) + '\n\n' + chartMarkdown(chartA, A, natA, undefined, basic, fullNatalA) + (mode === 'synastry' ? '\n\n' + (() => { const nbFull = natalAspects(aspectable(B!.points.filter((p) => present(p.id))), settings.orbMode, settings.aspects), nb = natalAspects(aspectable(B!.points.filter((p) => visible(p.id))), settings.orbMode, settings.aspects); return chartMarkdown(chartB!, B!, f.natal(nbFull, nb, false), undefined, basic, nbFull); })() : '');
-    return { title: mode === 'transits' ? `${chartA.name}: sky now` : `${chartA.name} × ${chartB!.name}`, markdown: md, prompt: mode === 'transits' ? TRANSIT_PROMPT : synastryPrompt(f.cross.some((a) => a.echo)) };
+    return { title: mode === 'transits' ? `${chartA.name}: sky now` : `${chartA.name} × ${chartB!.name}`, markdown: md, prompt: mode === 'transits' ? TRANSIT_PROMPT : synastryPrompt(f.cross.some((a) => a.echo), settings.stackOrb, settings.stackMin) };
   };
   const startSky = (kind: 'sky' | 'transits') => { setSyn(null); setComp(null); setSkyKind(kind); setSkyAt(new Date().toISOString()); setSel(null); };
   const exitCompare = () => { setSyn(null); setComp(null); setSkyAt(null); setSel(null); };
@@ -333,7 +373,7 @@ export default function App({ user }: { user: User }) {
 
       <main className="stage">
         {A ? (
-          <Wheel A={A} B={B} pointsA={pointsA} pointsB={pointsB} aspects={wheelAspects} patterns={patterns} intensity={intensity} settings={settings} sel={sel} onSelect={setSel} noHouses={mode === 'sky'} centerLabel={single ? (mode === 'sky' ? 'Now' : mode === 'composite' ? 'Composite' : chartA?.name) : undefined} />
+          <Wheel cardOpen={!!ex} A={A} B={B} pointsA={pointsA} pointsB={pointsB} aspects={wheelAspects} patterns={patterns} intensity={intensity} settings={settings} sel={sel} onSelect={setSel} noHouses={mode === 'sky'} centerLabel={single ? (mode === 'sky' ? 'Now' : mode === 'composite' ? 'Composite' : chartA?.name) : undefined} />
         ) : !chartsLoaded ? (
           <div className="empty"><p>Loading your charts…</p></div>
         ) : (
@@ -352,7 +392,7 @@ export default function App({ user }: { user: User }) {
             <button role="radio" aria-checked={settings.detail === 'simple' && single} className={settings.detail === 'simple' && single ? 'on' : ''} disabled={!single} onClick={() => set({ detail: 'simple' })}>Simple</button>
             <button role="radio" aria-checked={settings.detail === 'aspects' || !single} className={settings.detail === 'aspects' || !single ? 'on' : ''} onClick={() => set({ detail: 'aspects' })}>Aspects</button>
           </div>
-          {(settings.detail === 'aspects' || !single) && <button className={`count-btn ${dialog === 'aspects' ? 'on' : ''}`} onClick={() => setDialog('aspects')} aria-haspopup="dialog">{wheelAspects.length < aspectsAll.length ? `${wheelAspects.length} of ${aspectsAll.length}` : aspectsAll.length} aspects</button>}
+          {(settings.detail === 'aspects' || !single) && <button className={`count-btn ${dialog === 'aspects' ? 'on' : ''}`} onClick={() => setDialog('aspects')} aria-haspopup="dialog">{count.shown < count.total ? `${count.shown} of ${count.total}` : count.total} aspects</button>}
           {(patterns.length > 0 || stacks.length > 0) && (
             <button className={`pat-btn ${dialog === 'patterns' || sel?.kind === 'pattern' ? 'on' : ''}`} onClick={() => setDialog('patterns')} aria-haspopup="dialog">
               <span className="g">△︎</span>Aspect patterns<span className="n">{patterns.length + stacks.length}</span>
@@ -362,10 +402,10 @@ export default function App({ user }: { user: User }) {
       )}
 
       <Drawer side="left" open={left} onClose={() => setLeft(false)} title="Settings" footer={
-        <PresetsDock presets={presets} current={presetOf(settings)}
-          onSave={(name, replace) => savePreset(user.uid, { id: replace?.id ?? newId(), name, createdAt: replace?.createdAt ?? new Date().toISOString(), settings: presetOf(settings) }).catch(failed)}
-          onLoad={(p) => { const next = normalizeSettings(DEFAULTS, presetOf(p.settings)); set({ ...next, privacy: settings.privacy }); }}
-          onDelete={(p) => removePreset(user.uid, p.id).catch(failed)}
+        <PresetsDock presets={presets} current={settings} resolve={(ps) => ({ ...normalizeSettings(DEFAULTS, ps), privacy: settings.privacy })}
+          onSave={(name, replace) => { const id = replace?.id ?? newId(); savePreset(user.uid, { id, name, createdAt: replace?.createdAt ?? new Date().toISOString(), settings: presetOf(settings) }).catch(failed); set({ lastPreset: id }); }}
+          onLoad={(next, id) => set({ ...presetOf(next), privacy: settings.privacy, lastPreset: id })}
+          onDelete={(p) => { removePreset(user.uid, p.id).catch(failed); if (settings.lastPreset === p.id) set({ lastPreset: null }); }}
           onImport={(list) => { list.forEach(({ name, settings: ps }) => { const old = presets.find((p) => p.name.toLowerCase() === name.toLowerCase()); savePreset(user.uid, { id: old?.id ?? newId(), name, createdAt: old?.createdAt ?? new Date().toISOString(), settings: presetOf(normalizeSettings(DEFAULTS, ps)) }).catch(failed); }); return list.length; }} />
       }><SettingsPanel s={settings} set={set} /></Drawer>
       <Drawer side="right" open={right} onClose={() => setRight(false)} title="Your charts">
@@ -376,11 +416,10 @@ export default function App({ user }: { user: User }) {
       {dialog === 'saved' && <SavedList charts={charts} privacy={settings.privacy} activeId={chartA?.id} onClose={() => setDialog(null)} onOpen={(id) => { setActiveId(id); setSyn(null); setComp(null); setSkyAt(null); setSel(null); setDialog(null); setRight(false); }} onDelete={(id) => { removeChart(user.uid, id).catch(failed); if (syn && (syn.a === id || syn.b === id)) setSyn(null); if (comp && (comp.a === id || comp.b === id)) setComp(null); }} />}
       {dialog === 'synastry' && <SynastryPicker charts={charts} onClose={() => setDialog(null)} onGo={(a, b) => { setSyn({ a, b }); setComp(null); setSkyAt(null); setSel(null); setDialog(null); setRight(false); }} />}
       {dialog === 'composite' && <SynastryPicker title="Composite" goLabel="Draw composite" labelA="First chart" labelB="Second chart" charts={charts} onClose={() => setDialog(null)} onGo={(a, b) => { setComp({ a, b }); setSyn(null); setSkyAt(null); setSel(null); setDialog(null); setRight(false); }} />}
-      {dialog === 'summary' && ctx && (() => { const sp = summaryProps(); return sp && <SummaryModal {...sp} patterns={fullPatterns} stacks={fullStacks} filtered={!settings.exportAll} onFiltered={(v) => set({ exportAll: !v })} names={ctx} balance={settings.balance} onBalance={(b) => set({ balance: b })} noHouses={mode === 'sky'} privacy={settings.privacy} birth={mode === 'natal' ? chartA?.input : undefined} grid={single ? { rows: aspectable(presentA).map((p) => p.id), cols: [], triangular: true, aspects: fullNatalA, profile: fullNatalA } : { rows: aspectable(presentA).map((p) => p.id), cols: aspectable(presentB ?? []).map((p) => p.id), triangular: false, aspects: fullCross, rowLabel: chartA!.name, colLabel: chartB!.name }} onSelect={(x) => { if (single && x.kind === 'aspect' && settings.detail === 'simple') set({ detail: 'aspects' }); setSel(x); setDialog(null); }} onClose={() => setDialog(null)} />; })()}
+      {dialog === 'summary' && ctx && (() => { const sp = summaryProps(); return sp && <SummaryModal {...sp} patterns={fullPatterns} stacks={fullStacks} filtered={!settings.exportAll} onFiltered={(v) => set({ exportAll: !v })} names={ctx} balance={settings.balance} onBalance={(b) => set({ balance: b })} noHouses={mode === 'sky'} privacy={settings.privacy} birth={mode === 'natal' ? chartA?.input : undefined} grid={single ? { rows: aspectable(presentA).map((p) => p.id), cols: [], triangular: true, aspects: fullNatalA, profile: fullNatalA } : { rows: aspectable(presentA).map((p) => p.id), cols: aspectable(presentB ?? []).map((p) => p.id), triangular: false, aspects: fullCross, rowLabel: chartA!.name, colLabel: chartB!.name }} onSelect={(x) => { if (single && x.kind === 'aspect' && settings.detail === 'simple') set({ detail: 'aspects' }); setSel(onWheel(x)); setDialog(null); }} onClose={() => setDialog(null)} />; })()}
       {dialog === 'patterns' && <PatternsModal patterns={patterns} stacks={stacks} names={ctx} selected={sel?.kind === 'pattern' ? sel.key : undefined} onSelect={(x) => { setSel(x); setDialog(null); if (single && settings.detail === 'simple') set({ detail: 'aspects' }); }} onClose={() => setDialog(null)} />}
       {dialog === 'aspects' && (
-        <AspectsModal aspects={wheelAspects} total={aspectsAll.length} nameA={single ? undefined : chartA?.name} nameB={single ? undefined : chartB?.name} whoA={single ? undefined : `${chartA?.name}'s`} whoB={single ? undefined : mode === 'transits' ? 'transiting' : `${chartB?.name}'s`} hideOrbs={settings.privacy && single}
-          filters={[settings.aspectPlanets !== 'all' && `the ${settings.aspectPlanets === 'touches' ? 'Personal+' : 'Personal'} planet filter`, settings.echoes === 'hide' && mode === 'synastry' && 'hidden echoes', !!intensity && settings.intensityCut !== 'all' && 'the weaker-aspects slider'].filter((x): x is string => !!x)}
+        <AspectsModal aspects={wheelAspects} total={count.total} hiddenBy={count.hidden} nameA={single ? undefined : chartA?.name} nameB={single ? undefined : chartB?.name} whoA={single ? undefined : `${chartA?.name}'s`} whoB={single ? undefined : mode === 'transits' ? 'transiting' : `${chartB?.name}'s`} hideOrbs={settings.privacy && single}
           odds={rarity && (mode === 'natal' || mode === 'synastry') && A ? (a) => {
             const p = A.points.find((x) => x.id === a.a), q = (mode === 'synastry' ? B : A)?.points.find((x) => x.id === a.b);
             return p && q ? aspectOdds(rarity, a, p.lon, q.lon, mode === 'synastry') : null;

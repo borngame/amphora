@@ -71,7 +71,6 @@ export interface Settings {
   privacy: boolean;
   /** element/modality balance: weighted (Sun, Moon, Ascendant count more) or a plain count */
   balance: 'weighted' | 'basic';
-  /** draw aspects to the Ascendant / Midheaven (also lets them join patterns) */
   /** brighten what matters on the wheel: nothing, by weight (personal points, tight orbs) or by rarity */
   intensity: 'none' | 'weights' | 'rarity' | 'both';
   /** with the visualizer on: show every aspect, hide the weakest third, or keep only the strongest quarter */
@@ -84,10 +83,22 @@ export interface Settings {
   echoOrb: number;
   /** summaries and exports list every aspect (true), or follow the planet filter like the wheel (false) */
   exportAll: boolean;
-  aspectsToAsc: boolean;
-  aspectsToMc: boolean;
-  aspectsToDc: boolean;
-  aspectsToIc: boolean;
+  /** aspects to each axis at all (AC–DC, MC–IC, the nodes); hidden ends draw nothing either way */
+  aspectsToAcAxis: boolean;
+  aspectsToMcAxis: boolean;
+  aspectsToNodes: boolean;
+  /** draw an aspect to both ends of an axis (true), or once, to the end that reads best (false) */
+  mirrors: boolean;
+  /** the preset last loaded or saved, so the drawer can show it, and mark it * once settings drift from it */
+  lastPreset: string | null;
+  /** with mirrors off and both ends shown: which end each axis's lines go to ('auto': a conjunction to the end it sits on, else AC / MC / North Node) */
+  axisEnds: { ASC: 'auto' | 'ASC' | 'DC'; MC: 'auto' | 'MC' | 'IC'; NorthNode: 'auto' | 'NorthNode' | 'SouthNode' };
+  /** pattern detection: whether the angles, and the nodes and Lilith, may form patterns */
+  patternAngles: boolean;
+  patternPoints: boolean;
+  /** repeated contacts (synastry): how close an aspect must be to count, and how many make a thread */
+  stackOrb: number;
+  stackMin: number;
   orbMode: OrbMode;
   decanSystem: DecanSystem;
   houseSystem: HouseSystem;

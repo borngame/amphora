@@ -307,7 +307,7 @@ ${TIME_RULE}
 `;
 
 /** The synastry prompt has to describe the export it sits on: echoes listed separately, or left out. */
-export const synastryPrompt = (echoesListed: boolean) => `You are an experienced, plain-spoken astrologer. Below is a synastry comparison between two birth charts (tropical zodiac). Explain the relationship dynamics: the strongest connections and tensions (tightest orbs first), the house overlays (where each person lands in the other's chart), and what this pairing is good at and where it needs work. Write for someone who isn't an astrologer: lead with what each contact means, and name the aspect behind it without listing them all or reciting orbs.
+export const synastryPrompt = (echoesListed: boolean, stackOrb = 4, stackMin = 3) => `You are an experienced, plain-spoken astrologer. Below is a synastry comparison between two birth charts (tropical zodiac). Explain the relationship dynamics: the strongest connections and tensions (tightest orbs first), the house overlays (where each person lands in the other's chart), and what this pairing is good at and where it needs work. Write for someone who isn't an astrologer: lead with what each contact means, and name the aspect behind it without listing them all or reciting orbs.
 
 ${echoesListed
     ? 'The export lists "echoes" separately: contacts that only exist because both people have a planet in nearly the same place, so they repeat an aspect one person already has in their own chart. Treat them as background, not as connections specific to this pair, and don\'t rank them alongside the real cross-aspects. The aspect patterns and repeated contacts already leave echoes out.'
@@ -317,7 +317,7 @@ Some real contacts are still shared with anyone born near either person: slow pl
 
 ${READING_RULES}
 
-"Points receiving repeated contacts" counts close major aspects only (conjunction, opposition, square, trine, sextile within 4°) and lists a point once three or more of the other person's points reach it. An angle axis counts once.
+"Points receiving repeated contacts" counts close major aspects only (conjunction, opposition, square, trine, sextile within ${stackOrb}°) and lists a point once ${stackMin === 3 ? 'three' : 'four'} or more of the other person's points reach it. Each axis (AC–DC, MC–IC, the nodes) counts once. Points joined with "+" in a pattern are conjunct and share one corner.
 
 ${TIME_RULE} Both charts can have these notes.
 
@@ -326,7 +326,7 @@ ${TIME_RULE} Both charts can have these notes.
 `;
 
 /* ---- patterns for the chatbot export ---- */
-import type { Pattern, Stack } from '../astro/patterns';
+import { cornersOfPattern, type Member, type Pattern, type Stack } from '../astro/patterns';
 import { PATTERN_INFO } from '../data/meanings';
 import type { Ctx } from '../astro/interpret';
 
@@ -335,10 +335,19 @@ export function patternsMarkdown(patterns: Pattern[], stacks: Stack[], ctx: Ctx 
   const name = (m: { id: BodyId; who: 'A' | 'B' }) =>
     ctx?.transit ? (m.who === 'B' ? `transiting ${POINTS[m.id].name}` : `natal ${POINTS[m.id].name}`)
     : ctx?.B ? `${m.who === 'A' ? ctx.nameA : ctx.nameB}'s ${POINTS[m.id].name}` : POINTS[m.id].name;
+  // a corner shared by conjunct points is one entry: "Sam's Sun + Mercury (Cancer)"
+  const corner = (c: Member[]) => {
+    const same = c.every((m) => m.who === c[0].who);
+    const names = c.map((m, i) => (same && i > 0 ? name(m).replace(/^.*?'s /, '').replace(/^(transiting|natal) /, '') : name(m)));
+    const signs = [...new Set(c.map((m) => SIGNS[signOf(m.lon)].name))];
+    return `${names.join(' + ')} (${signs.join('/')})`;
+  };
   const L: string[] = ['', '## Aspect patterns', ''];
+  if (patterns.some((p) => (p.corners ?? []).some((c) => c.length > 1))) L.push('Points joined with "+" are conjunct and share one corner of the pattern.', '');
   for (const p of patterns) {
-    const bits = [p.members.map((m) => `${name(m)} (${SIGNS[signOf(m.lon)].name})`).join(', ')];
-    if (p.apex) bits.push(`${p.type === 'kite' ? 'tail' : 'apex'}: ${name(p.apex)}`);
+    const cs = cornersOfPattern(p);
+    const bits = [p.type === 'stellium' ? p.members.map((m) => `${name(m)} (${SIGNS[signOf(m.lon)].name})`).join(', ') : cs.map(corner).join(', ')];
+    if (p.apex) bits.push(`${p.type === 'kite' ? 'tail' : 'apex'}: ${corner(cs.find((c) => c.includes(p.apex!)) ?? [p.apex]).replace(/ \([^)]*\)$/, '')}`);
     if (p.empty) bits.push(p.empty.filled
       ? `opposite the apex: ${SIGNS[signOf(p.empty.lon)].name}, not empty (${name(p.empty.filled)} within ${p.empty.filled.gap.toFixed(1)}°)`
       : `empty point: ${SIGNS[signOf(p.empty.lon)].name}`);
@@ -349,7 +358,7 @@ export function patternsMarkdown(patterns: Pattern[], stacks: Stack[], ctx: Ctx 
   }
   if (stacks.length) {
     L.push('', '## Points receiving repeated contacts', '');
-    for (const s of stacks) L.push(`- ${name(s.target)} is aspected by ${s.from.length} of the other person's planets: ${s.from.map(name).join(', ')}`);
+    for (const s of stacks) L.push(`- ${name(s.target)} is reached by ${s.from.length} of the other person's points: ${s.via.map((a, i) => `${name(s.from[i])} (${a.type}, ${a.orb.toFixed(1)}°)`).join(', ')}`);
   }
   return L.join('\n');
 }

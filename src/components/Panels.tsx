@@ -1,4 +1,6 @@
-import { useState } from 'react';
+import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { axisOn } from '../astro/axes';
+import { BUILT_IN, isBuiltInName, presetChanges } from '../lib/presets';
 import type { AspectId, BodyId, ChartInput, OrbMode, SavedChart, Settings, SettingsPreset } from '../astro/types';
 import { ASPECTS, LUMINARY_BONUS, ORB_SCALE, aspectDef, isAngle } from '../astro/aspects';
 import { ASPECT_INFO, POINTS } from '../data/meanings';
@@ -85,6 +87,13 @@ const shortName = (id: BodyId) => ANGLE_SHORT[id] ?? POINTS[id].name;
 const ASPECTING: BodyId[] = ['Sun', 'Moon', 'Mercury', 'Venus', 'Mars', 'Jupiter', 'Saturn', 'Uranus', 'Neptune', 'Pluto', 'NorthNode', 'SouthNode', 'Lilith', 'ASC', 'MC', 'DC', 'IC'];
 const PERSONAL_PTS: BodyId[] = ['Sun', 'Moon', 'Mercury', 'Venus', 'Mars', 'ASC', 'MC', 'DC', 'IC'];
 
+/** the three axes, for the Angles and nodes settings */
+const AXES = [
+  { key: 'aspectsToAcAxis', name: 'AC–DC axis', short: 'AC–DC', ends: ['ASC', 'DC'] },
+  { key: 'aspectsToMcAxis', name: 'MC–IC axis', short: 'MC–IC', ends: ['MC', 'IC'] },
+  { key: 'aspectsToNodes', name: 'nodal axis', short: 'Nodal', ends: ['NorthNode', 'SouthNode'] },
+] as const;
+
 export function SettingsPanel({ s, set }: { s: Settings; set: (p: Partial<Settings>) => void }) {
   const setPlanet = (id: BodyId, v: boolean) => set({ planets: { ...s.planets, [id]: v } });
   const setAsp = (id: AspectId, v: boolean) => set({ aspects: { ...s.aspects, [id]: v } });
@@ -104,21 +113,14 @@ export function SettingsPanel({ s, set }: { s: Settings; set: (p: Partial<Settin
           <Toggle label={s.privacy ? 'On' : 'Off'} on={s.privacy} onChange={(v) => set({ privacy: v })} />
           <p className="note">Safe for screenshots and onlookers. Hides every degree, birth details in your chart lists, and orbs on single charts. Orbs stay visible in synastry and Sky now.</p>
         </Sec>
-        <Sec title="Intensity visualizer" hint={{ none: 'None', weights: 'Weights', rarity: 'Rarity', both: 'Both' }[s.intensity]}>
-          <Seg value={s.intensity} onChange={(v) => set({ intensity: v })} options={[['none', 'None'], ['weights', 'Weights'], ['rarity', 'Rarity'], ['both', 'Both']]} />
-          <p className="note">{INTENSITY_NOTE[s.intensity]}</p>
-          <h4 className="sub">Weaker aspects</h4>
-          <Stops value={s.intensityCut} disabled={s.intensity === 'none'} onChange={(v) => set({ intensityCut: v })} options={[['all', 'Show all'], ['hideWeak', 'Hide weakest'], ['strongest', 'Only strongest']]} />
-          <p className="note">{s.intensity === 'none' ? 'Turn the visualizer on to rank aspects, then hide the weaker ones.' : { all: 'Every aspect is drawn; weaker ones are dimmed.', hideWeak: 'Hides the weakest third of the aspects, as ranked by the visualizer.', strongest: 'Keeps only the strongest quarter (at least three).' }[s.intensityCut]} An aspect you open always stays visible.</p>
-        </Sec>
         <Sec title="Planets" hint={(() => { const on = GROUPS.filter(([, ids]) => allOn(ids)).map(([n]) => n); return on.length === 3 ? 'All' : on.length ? on.join(', ') : PLANET_IDS.some((id) => s.planets[id]) ? 'Custom' : 'None'; })()}>
           <div className="togs">{GROUPS.map(([name, ids]) => <Toggle key={name} label={name} on={allOn(ids)} onChange={(v) => group(ids, v)} />)}</div>
-          <p className="note">Personal: Sun to Mars. Social: Jupiter and Saturn. Outer: Uranus, Neptune and Pluto, which stay in a sign for years and describe a generation.</p>
+          <p className="note">Personal: Sun to Mars. Social: Jupiter and Saturn. Outer: Uranus, Neptune and Pluto, which stay in a sign for years and describe a generation. Hiding a planet hides its aspects too; the aspect overview counts them as hidden.</p>
         </Sec>
         <Sec title="Nodes, Lilith & angles" hint={`${POINT_IDS.filter((i) => s.planets[i]).length} of ${POINT_IDS.length}`}>
           <div className="set-h"><span className="note">Show</span><Toggle label="All" on={allOn(POINT_IDS)} onChange={(v) => group(POINT_IDS, v)} /></div>
           <div className="togs">{POINT_IDS.map((id) => <Toggle key={id} glyph={isAngle(id) ? undefined : POINTS[id].glyph} label={POINTS[id].name} on={s.planets[id]} onChange={(v) => setPlanet(id, v)} />)}</div>
-          <p className="note">Nodes and Lilith use mean positions.</p>
+          <p className="note">Nodes and Lilith use mean positions. Hiding a point hides its aspects too; the aspect overview counts them as hidden.</p>
         </Sec>
         <Sec title="Wheel extras" hint={[s.showDecans && 'Decans', s.showDegrees && !s.privacy && 'Degrees'].filter(Boolean).join(', ') || 'Minimal'}>
           <div className="togs">
@@ -128,6 +130,15 @@ export function SettingsPanel({ s, set }: { s: Settings; set: (p: Partial<Settin
         </Sec>
       </>}
       {tab === 'aspects' && <>
+        <Sec title="Intensity visualizer" hint={{ none: 'None', weights: 'Weights', rarity: 'Rarity', both: 'Both' }[s.intensity]}>
+          <Seg value={s.intensity} onChange={(v) => set({ intensity: v })} options={[['none', 'None'], ['weights', 'Weights'], ['rarity', 'Rarity'], ['both', 'Both']]} />
+          <p className="note">{INTENSITY_NOTE[s.intensity]}</p>
+          <h4 className="sub">Weaker aspects</h4>
+          <p className="note">A filter: the aspect overview counts what this hides.</p>
+          <Stops value={s.intensityCut} disabled={s.intensity === 'none'} onChange={(v) => set({ intensityCut: v })} options={[['all', 'Show all'], ['hideWeak', 'Hide weakest'], ['strongest', 'Only strongest']]} />
+          <p className="note">{s.intensity === 'none' ? 'Turn the visualizer on to rank aspects, then hide the weaker ones.' : { all: 'Every aspect is drawn; weaker ones are dimmed.', hideWeak: 'Hides the weakest third of the aspects, as ranked by the visualizer.', strongest: 'Keeps only the strongest quarter (at least three).' }[s.intensityCut]} An aspect you open always stays visible.</p>
+        </Sec>
+        <div className="set-group"><h4>What counts as an aspect</h4><p>Changes the total in the aspect overview.</p></div>
         {[true, false].map((major) => (
           <Sec key={String(major)} title={major ? 'Major aspects' : 'Minor aspects'} hint={`${ASPECTS.filter((a) => a.major === major && s.aspects[a.id]).length} of ${ASPECTS.filter((a) => a.major === major).length}`}>
             <div className="set-h"><span className="note">Show</span><Toggle label="All" on={aAllOn(major)} onChange={(v) => aGroup(major, v)} /></div>
@@ -140,14 +151,19 @@ export function SettingsPanel({ s, set }: { s: Settings; set: (p: Partial<Settin
             </div>
           </Sec>
         ))}
-        <Sec title="Planets" hint={{ all: 'All', touches: 'Personal+', personal: 'Personal' }[s.aspectPlanets]}>
+      <Sec title="Orbs" hint={{ tight: 'Tight', standard: 'Standard', wide: 'Wide' }[s.orbMode]}>
+          <p className="note orb-lead">How far from exact an aspect can be and still count.</p>
+          <Seg value={s.orbMode} onChange={(v) => set({ orbMode: v })} options={[['tight', 'Tight'], ['standard', 'Standard'], ['wide', 'Wide']]} />
+          <OrbNote mode={s.orbMode} />
+        </Sec>
+        <div className="set-group"><h4>Filters</h4><p>Hide aspects from the wheel. The aspect overview counts what each one hides. Hidden points (Basic) and Weaker aspects (Intensity visualizer, above) are filters too.</p></div>
+        <Sec title="Planet filter" hint={{ all: 'All', touches: 'Personal+', personal: 'Personal' }[s.aspectPlanets]}>
         <Seg value={s.aspectPlanets} onChange={(v) => set({ aspectPlanets: v })} options={[['all', 'All'], ['touches', 'Personal+'], ['personal', 'Personal']]} />
         <p className="note">{{ all: 'Every aspect.', touches: 'Personal+: aspects with at least one personal end: the Sun, Moon, Mercury, Venus, Mars or an angle. Drops contacts between slow planets alone (like Uranus–Neptune), which a whole generation shares.', personal: 'Personal: only aspects between personal points: the Sun, Moon, Mercury, Venus, Mars and the angles.' }[s.aspectPlanets]}</p>
         {(() => {
           // what's actually drawn: hidden points (Basic tab) have no aspects, and angles only with their switch on
-          const angleOn: Record<string, boolean> = { ASC: s.aspectsToAsc, MC: s.aspectsToMc, DC: s.aspectsToDc, IC: s.aspectsToIc };
-          const live = (id: BodyId) => !!s.planets[id] && (!isAngle(id) || angleOn[id]);
-          const hidden = ASPECTING.filter((id) => !s.planets[id] && id !== 'SouthNode' && (!isAngle(id) || angleOn[id]));
+          const live = (id: BodyId) => !!s.planets[id] && axisOn(id, s);
+          const hidden = ASPECTING.filter((id) => !s.planets[id] && id !== 'SouthNode' && axisOn(id, s));
           const personal = PERSONAL_PTS.filter(live);
           return <>
             {hidden.length > 0 && <p className="note warn-note">Hidden in Basic, so left out here too: {hidden.map(shortName).join(', ')}.</p>}
@@ -157,24 +173,53 @@ export function SettingsPanel({ s, set }: { s: Settings; set: (p: Partial<Settin
           </>;
         })()}
       </Sec>
-      <Sec title="Angles" hint={([['AC', 'ASC', s.aspectsToAsc], ['MC', 'MC', s.aspectsToMc], ['DC', 'DC', s.aspectsToDc], ['IC', 'IC', s.aspectsToIc]] as const).filter(([, id, on]) => on && s.planets[id]).map(([n]) => n).join(', ') || 'None'}>
-        <div className="togs">
-          {([['ASC', 'AC', 'aspectsToAsc'], ['MC', 'MC', 'aspectsToMc'], ['DC', 'DC', 'aspectsToDc'], ['IC', 'IC', 'aspectsToIc']] as const).map(([id, n, key]) => (
-            <Toggle key={id} label={`Aspects to ${n}`} on={s[key] && !!s.planets[id]} disabled={!s.planets[id]} title={s.planets[id] ? undefined : `${n} is hidden in Basic → Nodes, Lilith & angles`} onChange={(v) => set({ [key]: v } as Partial<Settings>)} />
-          ))}
+      <Sec title="Angles and nodes" hint={AXES.filter((x) => s[x.key] && x.ends.some((e) => s.planets[e])).map((x) => x.short).join(', ') || 'None'}>
+        <div className="set-h sub-h"><h4 className="sub">Draw aspects to</h4>
+          <span className="togs">
+            <Toggle label="All" on={AXES.every((x) => s[x.key])} onChange={() => set(Object.fromEntries(AXES.map((x) => [x.key, true])) as Partial<Settings>)} />
+            <Toggle label="None" on={AXES.every((x) => !s[x.key])} onChange={() => set(Object.fromEntries(AXES.map((x) => [x.key, false])) as Partial<Settings>)} />
+          </span>
         </div>
-        <p className="note">Draws aspects to each angle, and lets it join patterns. DC and IC mirror AC and MC, so they start off.</p>
-        {(['ASC', 'MC', 'DC', 'IC'] as const).some((id) => !s.planets[id]) && <p className="note warn-note">Greyed out: {(['ASC', 'MC', 'DC', 'IC'] as const).filter((id) => !s.planets[id]).map(shortName).join(', ')} {(['ASC', 'MC', 'DC', 'IC'] as const).filter((id) => !s.planets[id]).length === 1 ? 'is' : 'are'} hidden in Basic, so {(['ASC', 'MC', 'DC', 'IC'] as const).filter((id) => !s.planets[id]).length === 1 ? 'it has' : 'they have'} no aspects on the wheel, in the aspect overview or in patterns. The summary page always shows everything.</p>}
+        <div className="togs">
+          {AXES.map((x) => {
+            const shown = x.ends.some((e) => s.planets[e]);
+            return <Toggle key={x.key} label={x.short} on={s[x.key] && shown} disabled={!shown}
+              title={shown ? undefined : `${x.ends.map(shortName).join(' and ')} are hidden in Basic`} onChange={(v) => set({ [x.key]: v } as Partial<Settings>)} />;
+          })}
+        </div>
+        <p className="note">Each axis is two opposite points, so lines go to whichever end is shown.{AXES.some((x) => !x.ends.some((e) => s.planets[e])) ? ' Greyed out: both ends hidden in Basic.' : ''}</p>
+        <h4 className="sub">Mirrored aspects</h4>
+        <Seg value={s.mirrors ? 'both' : 'one'} onChange={(v) => set({ mirrors: v === 'both' })} options={[['one', 'One line'], ['both', 'Both ends']]} />
+        <p className="note">{s.mirrors ? 'Each contact is drawn to both ends of its axis.' : 'Each contact is drawn once, to the end set below.'} Not a filter: the contacts are the same.</p>
+        <h4 className="sub">Draw to</h4>
+        {AXES.map((x) => {
+          const k = x.ends[0] as keyof Settings['axisEnds'];
+          const both = x.ends.every((e) => s.planets[e]) && s[x.key] && !s.mirrors;
+          return <div key={x.key} className={`echo-gap ${both ? '' : 'off'}`}><span>{x.short}</span>
+            <Seg value={s.axisEnds[k]} onChange={(v) => both && set({ axisEnds: { ...s.axisEnds, [k]: v } })} options={[['auto', 'Auto'], [x.ends[0], shortName(x.ends[0])], [x.ends[1], shortName(x.ends[1])]] as [string, string][]} /></div>;
+        })}
+        <p className="note">For One line, when both ends are shown. Auto: a conjunction goes to the end it sits on, anything else to the AC, MC or North Node.</p>
       </Sec>
-      <Sec title="Orbs" hint={{ tight: 'Tight', standard: 'Standard', wide: 'Wide' }[s.orbMode]}>
-          <Seg value={s.orbMode} onChange={(v) => set({ orbMode: v })} options={[['tight', 'Tight'], ['standard', 'Standard'], ['wide', 'Wide']]} />
-          <OrbNote mode={s.orbMode} />
-        </Sec>
         <Sec title="Synastry echoes" hint={`${{ show: 'Show', dim: 'Dim', hide: 'Hide' }[s.echoes]} · ${s.echoOrb}°`}>
           <Seg value={s.echoes} onChange={(v) => set({ echoes: v })} options={[['show', 'Show'], ['dim', 'Dim'], ['hide', 'Hide']]} />
           <div className="echo-gap"><span>Shared within</span><Seg value={String(s.echoOrb)} onChange={(v) => set({ echoOrb: Number(v) })} options={[['2', '2°'], ['3', '3°'], ['4', '4°'], ['5', '5°']]} /></div>
-          <p className="note">In synastry, a contact is an echo when the other person's planet sits within this many degrees of your own copy of it, so it just repeats an aspect one of you was born with. People born close together share their slow planets and make lots of these. Echoes never count towards the pair's patterns or repeated contacts.</p>
+          <p className="note">In synastry, a contact is an echo when the other person's planet sits within this many degrees of your own copy of it, so it just repeats an aspect one of you was born with. People born close together share their slow planets and make lots of these. Echoes never count towards the pair's patterns or repeated contacts. Only Hide is a filter: Dim still draws them.</p>
         </Sec>
+        <div className="set-group"><h4>Patterns</h4><p>Groups aspects into shapes. Never adds or hides an aspect on the wheel.</p></div>
+      <Sec title="Pattern detection" hint={[s.patternAngles && 'angles', s.patternPoints && 'nodes & Lilith'].filter(Boolean).join(', ') || 'planets only'}>
+        <p className="note orb-lead">What can form shapes. Planets always count; some astrologers leave out the rest.</p>
+        <div className="togs">
+          <Toggle label="Angles" on={s.patternAngles} onChange={(v) => set({ patternAngles: v })} />
+          <Toggle label="Nodes & Lilith" on={s.patternPoints} onChange={(v) => set({ patternPoints: v })} />
+        </div>
+        <p className="note">Points within {{ tight: '3.6°', standard: '6°', wide: '7.8°' }[s.orbMode]} of each other share a corner, shown as "Sun + Mercury". Pattern orbs follow your Orbs setting.</p>
+      </Sec>
+      <Sec title="Repeated contacts" hint={`${s.stackOrb}° · ${s.stackMin}+`}>
+        <p className="note orb-lead">Synastry: a point is "a main thread" when enough of the other person's points reach it closely.</p>
+        <div className="echo-gap"><span>Within</span><Seg value={String(s.stackOrb)} onChange={(v) => set({ stackOrb: Number(v) })} options={[['3', '3°'], ['4', '4°'], ['5', '5°']]} /></div>
+        <div className="echo-gap"><span>Needs</span><Seg value={String(s.stackMin)} onChange={(v) => set({ stackMin: Number(v) })} options={[['3', '3 contacts'], ['4', '4 contacts']]} /></div>
+        <p className="note">Major aspects only. Each axis counts once; echoes never count.</p>
+      </Sec>
       </>}
       {tab === 'advanced' && <>
         <Sec title="Decans" hint={s.decanSystem === 'chaldean' ? 'Chaldean' : 'Triplicity'}>
@@ -200,14 +245,12 @@ const INTENSITY_NOTE: Record<Settings['intensity'], string> = {
 function OrbNote({ mode }: { mode: OrbMode }) {
   const k = ORB_SCALE[mode];
   const deg = (id: AspectId) => `${+(aspectDef(id).orb * k).toFixed(1)}°`;
-  const lead = { tight: 'Tight uses 60% of the standard orbs', standard: 'Standard uses the full orbs', wide: 'Wide uses 130% of the standard orbs' }[mode];
+  const rows: [string, string][] = [['Conjunction, opposition', deg('conjunction')], ['Trine, square', deg('trine')], ['Sextile', deg('sextile')], ['Quincunx', deg('quincunx')], ['Other minor', `${deg('quintile')}–${deg('semisextile')}`]];
   return (
-    <ul className="notes orb-note">
-      <li>An orb is how far from exact an aspect can be and still count. {lead}: conjunction and opposition {deg('conjunction')}, trine and square {deg('trine')}, sextile {deg('sextile')}, quincunx {deg('quincunx')}, other minor aspects {deg('quintile')}–{deg('semisextile')}.</li>
-      <li>Major aspects with the Sun or Moon get {+(LUMINARY_BONUS * k).toFixed(1)}° extra.</li>
-      <li>Transits use 40% of these, so only close hits show.</li>
-      <li>Patterns use their own, tighter orbs, scaled by this setting the same way.</li>
-    </ul>
+    <>
+      <dl className="orb-grid">{rows.map(([n, d]) => <div key={n}><dt>{n}</dt><dd>{d}</dd></div>)}</dl>
+      <p className="note">+{+(LUMINARY_BONUS * k).toFixed(1)}° for major aspects to the Sun or Moon. Transits use 40% of these; pattern orbs scale the same way.</p>
+    </>
   );
 }
 
@@ -478,7 +521,7 @@ export function InfoCard({ ex, onClose, onSelect, nav }: { ex: Explanation; onCl
 /* ---------- Chart summary / export ---------- */
 
 import { aspectProfile, type Summary } from '../lib/summary';
-import type { Pattern, Stack } from '../astro/patterns';
+import { cornersOfPattern, type Pattern, type Stack } from '../astro/patterns';
 import type { Ctx } from '../astro/interpret';
 import { PATTERN_INFO } from '../data/meanings';
 
@@ -496,7 +539,7 @@ function PatternList({ patterns, stacks, names, onSelect }: { patterns: Pattern[
       <ul className="pat-list">
         {patterns.map((p) => (
           <li key={p.key}><button onClick={() => onSelect({ kind: 'pattern', key: p.key })}>
-            <b>{PATTERN_INFO[p.type].name}</b> {p.members.map(who).join(', ')}{p.apex ? ` · ${p.type === 'kite' ? 'tail' : 'apex'} ${who(p.apex)}` : ''}
+            <b>{PATTERN_INFO[p.type].name}</b> {(p.type === 'stellium' ? p.members.map((m) => [m]) : cornersOfPattern(p)).map((c) => c.map(who).join(' + ')).join(', ')}{p.apex ? ` · ${p.type === 'kite' ? 'tail' : 'apex'} ${who(p.apex)}` : ''}
           </button></li>
         ))}
       </ul>
@@ -730,7 +773,7 @@ export function PatternsModal({ patterns, stacks, names, selected, onSelect, onC
                 <span className="pm-body">
                   <span className="pm-head"><b>{info.name}</b>{extra(p) && <span className="pm-tag">{extra(p)}</span>}</span>
                   <span className="pm-sum">{firstSentence(info.description)}{p.apex && info.focal ? ` Focus: ${owner(p.apex)}${POINTS[p.apex.id].name}, ${info.focal}.` : ''}</span>
-                  <span className="pm-members">{p.members.map(chip)}</span>
+                  <span className="pm-members">{(p.type === 'stellium' ? p.members.map((m) => [m]) : cornersOfPattern(p)).map((c) => c.length === 1 ? chip(c[0]) : <span key={c.map((m) => m.who + m.id).join()} className="pm-pair">{c.map((m, i) => <Fragment key={m.who + m.id}>{i > 0 && <span className="pm-plus">+</span>}{chip(m)}</Fragment>)}</span>)}</span>
                 </span>
               </button>
             </li>
@@ -763,8 +806,10 @@ export function PatternsModal({ patterns, stacks, names, selected, onSelect, onC
 let aspView: { group: 'type' | 'none'; sort: 'orb' | 'rarity' | 'weight' } = { group: 'type', sort: 'orb' };
 
 /** Every aspect on the wheel right now, grouped by type or not, tightest or rarest first; click one to open it. */
-export function AspectsModal({ aspects, total, filters, nameA, nameB, whoA, whoB, hideOrbs, odds, weight, onSelect, onClose }: {
-  aspects: Aspect[]; total: number; filters: string[]; nameA?: string; nameB?: string; hideOrbs?: boolean;
+export function AspectsModal({ aspects, total, hiddenBy, nameA, nameB, whoA, whoB, hideOrbs, odds, weight, onSelect, onClose }: {
+  aspects: Aspect[];
+  /** every contact found with the current orbs and aspect types, and how many each filter hides */
+  total: number; hiddenBy: [string, number][]; nameA?: string; nameB?: string; hideOrbs?: boolean;
   /** whose end each side is, e.g. "Alex's" and "Sam's" (or "transiting"); two-chart views only */
   whoA?: string; whoB?: string;
   /** rarity of each aspect; missing where rarity doesn't apply (transits, composites, the sky) */
@@ -796,7 +841,7 @@ export function AspectsModal({ aspects, total, filters, nameA, nameB, whoA, whoB
         {!odds && <p className="note">Rarity covers birth charts and synastry only.</p>}
         <p className="note">
           {nameB ? <><span className="as-a">{nameA}</span> × <span className="as-b">{nameB}</span>. </> : null}
-          {aspects.length < total ? `${total - aspects.length} of ${total} hidden by ${filters.join(', ')}.` : 'Nothing hidden.'}
+          {`Showing ${hiddenBy.length ? `${aspects.length} of ${total}` : `all ${total}`} aspects found with your orbs and aspect types. `}{hiddenBy.length ? `Hidden: ${hiddenBy.map(([why, n]) => `${n} ${why}`).join(' · ')}.` : 'No filters are hiding any.'}
           {tight ? ` ${tight} within 1°.` : ''}{echoes ? ` ${echoes} echo${echoes === 1 ? '' : 'es'}.` : ''}
         </p>
         <div className="as-counts">
@@ -832,69 +877,140 @@ export function AspectsModal({ aspects, total, filters, nameA, nameB, whoA, whoB
  * The dock at the foot of the Settings drawer: a bar that opens upwards into a list of named presets.
  * Save the current settings under a name, load, export or delete one, or import presets from a file.
  */
-export function PresetsDock({ presets, current, onSave, onLoad, onDelete, onImport }: {
-  presets: SettingsPreset[]; current: Partial<Settings>;
-  onSave: (name: string, replace?: SettingsPreset) => void; onLoad: (p: SettingsPreset) => void; onDelete: (p: SettingsPreset) => void;
+export function PresetsDock({ presets, current, resolve, onSave, onLoad, onDelete, onImport }: {
+  presets: SettingsPreset[]; current: Settings;
+  /** a preset's saved settings, upgraded and filled in, as loading it would set them */
+  resolve: (p: Partial<Settings>) => Settings;
+  onSave: (name: string, replace?: SettingsPreset) => void; onLoad: (s: Settings, id: string) => void; onDelete: (p: SettingsPreset) => void;
   onImport: (list: { name: string; settings: Partial<Settings> }[]) => number;
 }) {
   const [open, setOpen] = useState(false);
   const [name, setName] = useState('');
   const [msg, setMsg] = useState('');
   const [confirmDel, setConfirmDel] = useState<string | null>(null);
-  const same = (p: SettingsPreset) => JSON.stringify(sorted(p.settings)) === JSON.stringify(sorted(current));
-  const active = presets.find(same);
+  /** the preset whose summary is open */
+  const [peek, setPeek] = useState<{ id: string; name: string; description?: string; settings: Settings } | null>(null);
+  // the summary takes the list's place at the list's height, so the drawer doesn't jump
+  const bodyRef = useRef<HTMLDivElement>(null);
+  const [listH, setListH] = useState<number | undefined>();
+  useLayoutEffect(() => { if (open && !peek && bodyRef.current) setListH(bodyRef.current.offsetHeight); });
+  // while open, a press anywhere else only closes it: the press (and the click after it) goes no further
+  const rootRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const inside = (e: Event) => !!rootRef.current && rootRef.current.contains(e.target as Node);
+    const down = (e: Event) => {
+      if (inside(e)) return;
+      e.preventDefault(); e.stopPropagation();
+      // the click that follows this press is swallowed too; this outlives the closing, so it's added separately
+      const eat = (c: Event) => { c.preventDefault(); c.stopPropagation(); };
+      document.addEventListener('click', eat, { capture: true, once: true });
+      setTimeout(() => document.removeEventListener('click', eat, true), 600);
+      setOpen(false); setPeek(null); setConfirmDel(null);
+    };
+    document.addEventListener('pointerdown', down, true);
+    return () => document.removeEventListener('pointerdown', down, true);
+  }, [open]);
+  const bare = (s: Settings) => JSON.stringify(sorted({ ...s, privacy: false, lastPreset: null }));
+  const now = bare(current);
+  // built-ins are about what's drawn, not which view you're in: they leave Simple / Aspects alone
+  const builtIns = BUILT_IN.map((b) => ({ ...b, settings: { ...resolve(b.settings), detail: current.detail } }));
+  const mine = presets.map((p) => ({ ...p, full: resolve(p.settings) }));
+  const all = [...builtIns.map((b) => ({ id: b.id, name: b.name, full: b.settings })), ...mine];
+  // the preset you're on: the one last loaded or saved, marked * once settings drift from it
+  const last = all.find((p) => p.id === current.lastPreset);
+  const lastMatches = !!last && bare(last.full) === now;
+  const active = lastMatches ? last : all.find((p) => bare(p.full) === now);
+  const modified = last && !lastMatches && !active ? last : undefined;
   const clash = presets.find((p) => p.name.trim().toLowerCase() === name.trim().toLowerCase());
+  const reserved = isBuiltInName(name);
   const save = () => {
     const n = name.trim(); if (!n) return;
+    if (reserved) { setMsg(`"${n}" is a built-in preset. Choose another name.`); return; }
     onSave(n, clash); setMsg(clash ? `Updated "${clash.name}".` : `Saved "${n}".`); setName('');
   };
-  const file = (list: SettingsPreset[]) => ({ amphora: 'presets', version: 1, presets: list.map(({ name, settings }) => ({ name, settings })) });
+  const load = (id: string, n: string, s: Settings) => { onLoad(s, id); setPeek(null); setMsg(`Loaded "${n}".`); };
+  const file = (list: { name: string; settings: Partial<Settings> }[]) => ({ amphora: 'presets', version: 1, presets: list.map(({ name, settings }) => ({ name, settings })) });
   const slug = (n: string) => n.replace(/[^\w\- ]+/g, '').trim() || 'preset';
   const importText = (t: string) => {
     try {
-      const n = onImport(parsePresets(t));
-      setMsg(n ? `Imported ${n} preset${n === 1 ? '' : 's'}. Presets with the same name were replaced.` : 'No presets found in that file.');
+      const got = parsePresets(t), skipped = got.filter((p) => isBuiltInName(p.name)).length;
+      const n = onImport(got.filter((p) => !isBuiltInName(p.name)));
+      setMsg((n ? `Imported ${n} preset${n === 1 ? '' : 's'}. Presets with the same name were replaced.` : 'No presets found in that file.') + (skipped ? ` Skipped ${skipped} with a built-in preset's name.` : ''));
     } catch { setMsg('That file isn\u2019t a preset export.'); }
   };
+  const exportBtn = (n: string, s: Partial<Settings>) => <button className="pl-act" aria-label={`Download ${n}`} title="Download as a file" onClick={() => downloadJson(`${slug(n)}.amphora-preset.json`, file([{ name: n, settings: s }]))}>↓</button>;
+  const loadBtn = (id: string, n: string, s: Settings, revert = false) => <button className="pl-load" aria-label={`${revert ? 'Revert to' : 'Load'} ${n}`} title={revert ? 'Undo your changes: load it as saved' : 'Load now, without the summary'} onClick={() => load(id, n, s)}>{revert ? 'Revert' : 'Load'}</button>;
+  const tag = (id: string) => (active?.id === id ? <span className="pl-cur">in use</span> : modified?.id === id ? <span className="pl-mod" title="Changed since you loaded it, not saved">*</span> : null);
+  const changes = peek ? presetChanges(current, peek.settings) : [];
   return (
-    <div className={`presets ${open ? 'open' : ''}`}>
+    <div ref={rootRef} className={`presets ${open ? 'open' : ''}`}>
       {open && (
-        <div className="presets-body">
-          <div className="presets-save">
-            <input value={name} maxLength={60} placeholder="Name these settings" aria-label="Preset name" onChange={(e) => { setName(e.target.value); setMsg(''); }} onKeyDown={(e) => e.key === 'Enter' && save()} />
-            <button className="primary" disabled={!name.trim()} onClick={save}>{clash ? 'Update' : 'Save'}</button>
-          </div>
-          {msg && <p className="note">{msg}</p>}
-          {presets.length ? (
+        <div className="presets-body" ref={bodyRef} style={peek && listH ? { height: listH } : undefined}>
+          {peek ? (
+            <div className="preset-peek">
+              <h4>{peek.name}{peek.description && <span className="pl-lock" title="Built-in">Built-in</span>}</h4>
+              {peek.description && <p className="note">{peek.description}</p>}
+              {changes.length
+                ? <><p className="pp-h">Loading it changes:</p><ul className="pp-list">{changes.map((c) => <li key={c}>{c}</li>)}</ul></>
+                : <p className="note">Nothing: these are your current settings.</p>}
+              <p className="note">Privacy mode stays as it is.</p>
+              <div className="presets-io">
+                <button className="primary" onClick={() => load(peek.id, peek.name, peek.settings)}>Apply</button>
+                <button onClick={() => setPeek(null)}>Cancel</button>
+              </div>
+            </div>
+          ) : <>
+            {msg && <p className="note">{msg}</p>}
+            <h4 className="pl-group">Built-in</h4>
             <ul className="presets-list">
-              {presets.map((p) => (
-                <li key={p.id} className={active?.id === p.id ? 'on' : ''}>
-                  <button className="pl-name" onClick={() => { onLoad(p); setMsg(`Loaded "${p.name}".`); }} title="Load these settings">{p.name}{active?.id === p.id && <span className="pl-cur">in use</span>}</button>
-                  {confirmDel === p.id ? (
-                    <>
-                      <button className="pl-act danger" onClick={() => { onDelete(p); setConfirmDel(null); setMsg(`Deleted "${p.name}".`); }}>Delete</button>
-                      <button className="pl-act" onClick={() => setConfirmDel(null)}>Keep</button>
-                    </>
-                  ) : (
-                    <>
-                      <button className="pl-act" aria-label={`Export ${p.name}`} title="Export" onClick={() => downloadJson(`${slug(p.name)}.amphora-preset.json`, file([p]))}>↓</button>
-                      <button className="pl-act" aria-label={`Delete ${p.name}`} title="Delete" onClick={() => setConfirmDel(p.id)}>×</button>
-                    </>
-                  )}
+              {builtIns.map((b) => (
+                <li key={b.id} className={active?.id === b.id ? 'on' : ''}>
+                  <button className="pl-name" onClick={() => setPeek(b)} title="See what it changes"><span className="pl-n">{b.name}</span>{tag(b.id)}</button>
+                  {active?.id !== b.id && loadBtn(b.id, b.name, b.settings, modified?.id === b.id)}
+                  {exportBtn(b.name, b.settings)}
                 </li>
               ))}
             </ul>
-          ) : <p className="note">No presets yet. Set things up the way you like, then name and save them here.</p>}
-          <div className="presets-io">
-            <label className="pl-file">Import<input type="file" accept="application/json,.json" onChange={async (e) => { const f = e.target.files?.[0]; if (f) importText(await f.text()); e.target.value = ''; }} /></label>
-            <button disabled={!presets.length} onClick={() => downloadJson('amphora-presets.json', file(presets))}>Export all</button>
-          </div>
-          <p className="note">Presets keep every setting except Privacy mode, and they're saved to your account.</p>
+            <h4 className="pl-group">Your presets</h4>
+            <div className="presets-save">
+              <input value={name} maxLength={60} placeholder="Save current settings as…" aria-label="Preset name" onChange={(e) => { setName(e.target.value); setMsg(''); }} onKeyDown={(e) => e.key === 'Enter' && save()} />
+              <button className="primary" disabled={!name.trim() || reserved} onClick={save}>{clash ? 'Update' : 'Save'}</button>
+            </div>
+            {reserved && <p className="note warn-note">That's a built-in preset's name. Choose another.</p>}
+            {mine.length ? (
+              <ul className="presets-list">
+                {mine.map((p) => (
+                  <li key={p.id} className={active?.id === p.id ? 'on' : modified?.id === p.id ? 'mod' : ''}>
+                    <button className="pl-name" onClick={() => setPeek({ id: p.id, name: p.name, settings: p.full })} title="See what it changes"><span className="pl-n">{p.name}</span>{tag(p.id)}</button>
+                    {confirmDel === p.id ? (
+                      <>
+                        <button className="pl-act danger" onClick={() => { onDelete(p); setConfirmDel(null); setMsg(`Deleted "${p.name}".`); }}>Delete</button>
+                        <button className="pl-act" onClick={() => setConfirmDel(null)}>Keep</button>
+                      </>
+                    ) : (
+                      <>
+                        {modified?.id === p.id && <button className="pl-save" title="Save your changes into this preset" onClick={() => { onSave(p.name, p); setMsg(`Saved changes to "${p.name}".`); }}>Save</button>}
+                        {active?.id !== p.id && loadBtn(p.id, p.name, p.full, modified?.id === p.id)}
+                        {exportBtn(p.name, p.settings)}
+                        <button className="pl-act" aria-label={`Delete ${p.name}`} title="Delete" onClick={() => setConfirmDel(p.id)}>×</button>
+                      </>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            ) : <p className="note">None yet. Name your current settings above to save them.</p>}
+            <div className="presets-io">
+              <label className="pl-file">Import<input type="file" accept="application/json,.json" onChange={async (e) => { const f = e.target.files?.[0]; if (f) importText(await f.text()); e.target.value = ''; }} /></label>
+              <button disabled={!presets.length} onClick={() => downloadJson('amphora-presets.json', file(presets))}>Export all</button>
+            </div>
+            <p className="note">Tap a name to see what it changes first. * means changed since you loaded it. Privacy mode is never saved.</p>
+          </>}
         </div>
       )}
-      <button className="presets-bar" aria-expanded={open} onClick={() => { setOpen((v) => !v); setMsg(''); setConfirmDel(null); }}>
+      <button className="presets-bar" aria-expanded={open} onClick={() => { setOpen((v) => !v); setMsg(''); setConfirmDel(null); setPeek(null); }}>
         <span>Presets</span>
-        <span className="pb-hint">{active ? active.name : presets.length ? `${presets.length} saved` : ''}</span>
+        <span className="pb-hint">{active ? active.name : modified ? `${modified.name}*` : presets.length ? `${presets.length} saved` : ''}</span>
         <span className="chev" aria-hidden="true" />
       </button>
     </div>

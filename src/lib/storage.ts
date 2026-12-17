@@ -27,8 +27,9 @@ export const localStore: ChartStore = {
 };
 
 /** Fill in anything missing from a saved copy with the defaults, and upgrade old shapes. */
-export const normalizeSettings = (def: Settings, saved: Partial<Settings> & { aspectsToAngles?: boolean }): Settings => {
-  const s = { ...saved };
+type OldAngles = { aspectsToAngles?: boolean; aspectsToAsc?: boolean; aspectsToMc?: boolean; aspectsToDc?: boolean; aspectsToIc?: boolean };
+export const normalizeSettings = (def: Settings, saved: Partial<Settings> & OldAngles): Settings => {
+  const s: Partial<Settings> & OldAngles = { ...saved };
   // older saves had one switch for both angles
   // the planet filter used to be all / inner / outer
   if ((s.aspectPlanets as string) === 'inner') s.aspectPlanets = 'personal';
@@ -36,7 +37,12 @@ export const normalizeSettings = (def: Settings, saved: Partial<Settings> & { as
   if (typeof s.aspectsToAngles === 'boolean') {
     s.aspectsToAsc ??= s.aspectsToAngles; s.aspectsToMc ??= s.aspectsToAngles; delete s.aspectsToAngles;
   }
-  return { ...def, ...s, planets: { ...def.planets, ...s.planets }, aspects: { ...def.aspects, ...s.aspects } };
+  // one switch per angle became one per axis: an axis is on if either of its ends was
+  const ac = [s.aspectsToAsc, s.aspectsToDc].filter((v) => typeof v === 'boolean'), mc = [s.aspectsToMc, s.aspectsToIc].filter((v) => typeof v === 'boolean');
+  if (ac.length) s.aspectsToAcAxis ??= ac.some(Boolean);
+  if (mc.length) s.aspectsToMcAxis ??= mc.some(Boolean);
+  delete s.aspectsToAsc; delete s.aspectsToMc; delete s.aspectsToDc; delete s.aspectsToIc;
+  return { ...def, ...s, planets: { ...def.planets, ...s.planets }, aspects: { ...def.aspects, ...s.aspects }, axisEnds: { ...def.axisEnds, ...s.axisEnds } };
 };
 /** Settings saved in this browser before they moved to the account (read once, then removed) */
 export const legacyLocalSettings = (): Partial<Settings> | null => {
