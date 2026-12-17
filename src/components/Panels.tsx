@@ -884,6 +884,9 @@ export function AspectsModal({ aspects, total, hiddenBy, nameA, nameB, whoA, who
 
 /* ---------- Settings presets ---------- */
 
+/** the Built-in group is folded away by default; it stays as you left it while the app is open */
+let showBuiltIn = false;
+
 /**
  * The dock at the foot of the Settings drawer: a bar that opens upwards into a list of named presets.
  * Save the current settings under a name, load, export or delete one, or import presets from a file.
@@ -895,6 +898,7 @@ export function PresetsDock({ presets, current, resolve, onSave, onLoad, onDelet
   onSave: (name: string, replace?: SettingsPreset) => void; onLoad: (s: Settings, id: string) => void; onDelete: (p: SettingsPreset) => void;
   onImport: (list: { name: string; settings: Partial<Settings> }[]) => number;
 }) {
+  const [fold, setFold] = useState(showBuiltIn);
   const [open, setOpen] = useState(false);
   const [name, setName] = useState('');
   const [msg, setMsg] = useState('');
@@ -973,7 +977,8 @@ export function PresetsDock({ presets, current, resolve, onSave, onLoad, onDelet
             </div>
           ) : <>
             {msg && <p className="note">{msg}</p>}
-            <h4 className="pl-group">Built-in</h4>
+            <details className="pl-fold" open={fold} onToggle={(e) => { const v = (e.currentTarget as HTMLDetailsElement).open; showBuiltIn = v; if (v !== fold) setFold(v); }}>
+            <summary className="pl-group"><span className="chev" aria-hidden />Built-in{builtIns.some((b) => b.id === active?.id || b.id === modified?.id) ? <span className="pl-fold-cur">{builtIns.find((b) => b.id === (active ?? modified)?.id)?.name}{modified && !active ? ' *' : ''}</span> : null}</summary>
             <ul className="presets-list">
               {builtIns.map((b) => (
                 <li key={b.id} className={active?.id === b.id ? 'on' : ''}>
@@ -983,6 +988,7 @@ export function PresetsDock({ presets, current, resolve, onSave, onLoad, onDelet
                 </li>
               ))}
             </ul>
+            </details>
             <h4 className="pl-group">Your presets</h4>
             <div className="presets-save">
               <input value={name} maxLength={60} placeholder="Save current settings as…" aria-label="Preset name" onChange={(e) => { setName(e.target.value); setMsg(''); }} onKeyDown={(e) => e.key === 'Enter' && save()} />

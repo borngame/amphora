@@ -29,6 +29,15 @@ export const BUILT_IN: BuiltInPreset[] = [
     },
   },
   {
+    id: 'builtin-traditional', name: 'Traditional',
+    description: 'Closer to Hellenistic and medieval practice: whole-sign houses, the five Ptolemaic aspects only, and the seven visible planets (Uranus, Neptune, Pluto and Lilith hidden). The nodes stay on the wheel but out of patterns. An approximation: traditional techniques such as sect, sign-based aspects and the lots are not modelled, and the meanings stay modern.',
+    settings: {
+      ...DEFAULTS, houseSystem: 'whole',
+      planets: { ...DEFAULTS.planets, Uranus: false, Neptune: false, Pluto: false, Lilith: false },
+      aspects: Object.fromEntries(Object.entries(DEFAULTS.aspects).map(([k]) => [k, ['conjunction', 'opposition', 'trine', 'square', 'sextile'].includes(k)])) as Settings['aspects'],
+    },
+  },
+  {
     id: 'builtin-wide', name: 'Wide',
     description: 'Everything: every point visible, every aspect on with wide orbs, echoes shown, aspects drawn to both ends of each axis, the nodes, Lilith and minor aspects allowed into patterns, and tight minor aspects counted in repeated contacts. Useful for checking whether a contact exists at all.',
     settings: { ...DEFAULTS, planets: allPoints, aspects: allAspects, orbMode: 'wide', echoes: 'show', mirrors: true, patternPoints: true, patternMinors: true, stackMinors: true },

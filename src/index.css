@@ -529,3 +529,11 @@ details.set[open] + details.set, details.set[open] + .set-group { border-top-col
 details.set[open] > summary h3 { color: var(--sign); }
 details.set[open] > summary .set-hint { color: var(--ink); }
 details.set[open] > summary .chev { border-color: var(--sign); }
+
+/* Presets: the Built-in group folds away */
+details.pl-fold > summary { list-style: none; display: flex; align-items: center; gap: 8px; cursor: pointer; padding: 4px 0; }
+details.pl-fold > summary::-webkit-details-marker { display: none; }
+details.pl-fold > summary:hover { color: var(--ink); }
+details.pl-fold > summary .chev { width: 6px; height: 6px; margin: 0 2px 0 1px; border-color: currentColor; border-width: 0 1.5px 1.5px 0; transform: rotate(-45deg); }
+details.pl-fold[open] > summary .chev { transform: rotate(45deg); }
+.pl-fold-cur { margin-left: auto; text-transform: none; letter-spacing: 0; font-weight: 500; color: var(--sign); }
