@@ -842,11 +842,17 @@ export function AspectsModal({ aspects, total, hiddenBy, nameA, nameB, whoA, who
         <p className="note">
           {nameB ? <><span className="as-a">{nameA}</span> × <span className="as-b">{nameB}</span>. </> : null}
           {`Showing ${hiddenBy.length ? `${aspects.length} of ${total}` : `all ${total}`} aspects found with your orbs and aspect types. `}{hiddenBy.length ? `Hidden: ${hiddenBy.map(([why, n]) => `${n} ${why}`).join(' · ')}.` : 'No filters are hiding any.'}
-          {tight ? ` ${tight} within 1°.` : ''}{echoes ? ` ${echoes} echo${echoes === 1 ? '' : 'es'}.` : ''}
         </p>
         <div className="as-counts">
           {counts.map(({ d, n }) => <span key={d.id}>{glyph(d.id)}{n} {ASPECT_INFO[d.id].name.toLowerCase()}{n === 1 ? '' : ASPECT_INFO[d.id].name.endsWith('x') ? 'es' : 's'}</span>)}
         </div>
+        {(tight > 0 || echoes > 0) && (
+          <p className="note as-extra">
+            {tight ? `${tight === 1 ? '1 is' : `${tight} are`} near-exact: orb under 1°.` : ''}
+            {tight && echoes ? ' ' : ''}
+            {echoes ? `${echoes === 1 ? '1 is an echo' : `${echoes} are echoes`}: they repeat an aspect already in one person's own chart.` : ''}
+          </p>
+        )}
         {groups.map(({ d, list }) => (
           <section key={d?.id ?? 'all'}>
             {d && <h4 className="as-h">{glyph(d.id)}{ASPECT_INFO[d.id].name}<span className="n">{list.length}</span></h4>}
