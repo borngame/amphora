@@ -27,7 +27,7 @@ export const localStore: ChartStore = {
 };
 
 /** Fill in anything missing from a saved copy with the defaults, and upgrade old shapes. */
-type OldAngles = { aspectsToAngles?: boolean; aspectsToAsc?: boolean; aspectsToMc?: boolean; aspectsToDc?: boolean; aspectsToIc?: boolean };
+type OldAngles = { intensityCut?: Settings['strengthCut']; exportAll?: boolean; aspectsToAngles?: boolean; aspectsToAsc?: boolean; aspectsToMc?: boolean; aspectsToDc?: boolean; aspectsToIc?: boolean };
 export const normalizeSettings = (def: Settings, saved: Partial<Settings> & OldAngles): Settings => {
   const s: Partial<Settings> & OldAngles = { ...saved };
   // older saves had one switch for both angles
@@ -42,6 +42,10 @@ export const normalizeSettings = (def: Settings, saved: Partial<Settings> & OldA
   if (ac.length) s.aspectsToAcAxis ??= ac.some(Boolean);
   if (mc.length) s.aspectsToMcAxis ??= mc.some(Boolean);
   delete s.aspectsToAsc; delete s.aspectsToMc; delete s.aspectsToDc; delete s.aspectsToIc;
+  // the weaker-aspects slider lived in the visualizer and only worked with it on; it now decides what counts
+  if (s.intensityCut !== undefined) s.strengthCut ??= s.intensity && s.intensity !== 'none' ? s.intensityCut : 'all';
+  // every list and export follows the settings now, so there is nothing to switch
+  delete s.intensityCut; delete s.exportAll;
   return { ...def, ...s, planets: { ...def.planets, ...s.planets }, aspects: { ...def.aspects, ...s.aspects }, axisEnds: { ...def.axisEnds, ...s.axisEnds } };
 };
 /** Settings saved in this browser before they moved to the account (read once, then removed) */

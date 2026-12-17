@@ -13,6 +13,9 @@ interface Props {
   B?: ComputedChart;
   pointsA: Point[];
   pointsB?: Point[];
+  /** axis ends hidden as glyphs whose axis still counts: lines may end there, no glyph is drawn */
+  lineEndsA?: Point[];
+  lineEndsB?: Point[];
   aspects: Aspect[];
   settings: Settings;
   sel: Selection | null;
@@ -105,7 +108,7 @@ function SunMark({ x, y, size, color }: { x: number; y: number; size: number; co
 }
 const isText = (id: string) => id === 'ASC' || id === 'MC' || id === 'DC' || id === 'IC';
 
-export default function Wheel({ A, B, pointsA, pointsB, aspects, settings, sel, onSelect, centerLabel, noHouses, patterns, intensity, cardOpen }: Props) {
+export default function Wheel({ A, B, pointsA, pointsB, lineEndsA = [], lineEndsB = [], aspects, settings, sel, onSelect, centerLabel, noHouses, patterns, intensity, cardOpen }: Props) {
   /* ---- zoom & pan: scroll or pinch to zoom around the pointer, drag to move ---- */
   const svgRef = useRef<SVGSVGElement>(null);
   // The square in the page layout is only an anchor: it says where the wheel sits at 1x.
@@ -274,10 +277,13 @@ export default function Wheel({ A, B, pointsA, pointsB, aspects, settings, sel, 
   // on the same spot and the lines would run together, so crowded ends are nudged apart a little,
   // the way the glyphs are. True positions still show as the ticks on the zodiac band.
   const ENDS_SEP = 1.5; // degrees
+  // every point a line can end on: the glyphs, and hidden axis ends whose axis still counts
+  const endsA = useMemo(() => [...pointsA, ...lineEndsA], [pointsA, lineEndsA]);
+  const endsB = useMemo(() => (pointsB ? [...pointsB, ...lineEndsB] : undefined), [pointsB, lineEndsB]);
   const ends = useMemo(() => {
-    const all = [...pointsA.map((p) => ({ ...p, id: ('A' + p.id) as Point['id'] })), ...(syn && pointsB ? pointsB.map((p) => ({ ...p, id: ('B' + p.id) as Point['id'] })) : [])];
+    const all = [...endsA.map((p) => ({ ...p, id: ('A' + p.id) as Point['id'] })), ...(syn && endsB ? endsB.map((p) => ({ ...p, id: ('B' + p.id) as Point['id'] })) : [])];
     return spread(all, ENDS_SEP);
-  }, [pointsA, pointsB, syn]);
+  }, [endsA, endsB, syn]);
   const endLon = (id: string, who: 'A' | 'B', lon: number) => ends.get(who + id) ?? lon;
 
   const selPoint = sel?.kind === 'point' ? sel : null;
@@ -290,7 +296,7 @@ export default function Wheel({ A, B, pointsA, pointsB, aspects, settings, sel, 
     if (sel.kind === 'aspect') return sel.id === a.id;
     if (sel.kind === 'point') return syn ? (sel.who === 'A' ? a.a === sel.id : a.b === sel.id) : a.a === sel.id || a.b === sel.id;
     // a sign's or house's own aspects: those touching a planet in it (houses are always chart A's)
-    const endA = pointsA.find((p) => p.id === a.a), endB = (syn ? pointsB : pointsA)?.find((p) => p.id === a.b);
+    const endA = endsA.find((p) => p.id === a.a), endB = (syn ? endsB : endsA)?.find((p) => p.id === a.b);
     const ends = [endA, endB].filter(Boolean) as Point[];
     if (sel.kind === 'sign') return ends.some((p) => Math.floor(norm(p.lon) / 30) === sel.index);
     if (sel.kind === 'house') return (endA ? endA.house === sel.n : false) || (endB ? (syn ? houseOf(endB.lon, A.cusps) : endB.house) === sel.n : false);
@@ -429,7 +435,7 @@ export default function Wheel({ A, B, pointsA, pointsB, aspects, settings, sel, 
     const byDot = new Map<string, { id: string; end: 'a' | 'b'; base: number; toward: number }[]>();
     for (const a of aspects) {
       if (a.type === 'conjunction' && !syn) continue;
-      const pA = pointsA.find((p) => p.id === a.a), pB = (syn ? pointsB : pointsA)?.find((p) => p.id === a.b);
+      const pA = endsA.find((p) => p.id === a.a), pB = (syn ? endsB : endsA)?.find((p) => p.id === a.b);
       if (!pA || !pB) continue;
       const la = endLon(pA.id, 'A', pA.lon), lb = endLon(pB.id, syn ? 'B' : 'A', pB.lon);
       const ka = 'A' + pA.id, kb = (syn ? 'B' : 'A') + pB.id;
@@ -450,7 +456,7 @@ export default function Wheel({ A, B, pointsA, pointsB, aspects, settings, sel, 
     const drawn: Drawn[] = [];
     for (const a of aspects) {
       const def = aspectDef(a.type);
-      const pA = pointsA.find((p) => p.id === a.a), pB = (syn ? pointsB : pointsA)?.find((p) => p.id === a.b);
+      const pA = endsA.find((p) => p.id === a.a), pB = (syn ? endsB : endsA)?.find((p) => p.id === a.b);
       if (!pA || !pB) continue;
       let x1 = 0, y1 = 0, x2 = 0, y2 = 0;
       if (a.type === 'conjunction' && syn) { [x1, y1] = xy(dispA.get(a.a)!, rPA + 20); [x2, y2] = xy(dispB.get(a.b)!, rPB - 20); }

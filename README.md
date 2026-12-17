@@ -45,13 +45,12 @@ Then open the URL it prints (usually http://localhost:5173). The Firebase web co
 - Synastry aspect cards explain each point once, then what it means in each person's own chart.
 
 **Aspect tools**
-- Patterns: grand cross, T-square, kite, grand trine, mystic rectangle, yod and stellium. Only the largest shape is reported: a T-square that sits inside a grand cross isn't listed again, looking through the angle axes.
+- Patterns: grand cross, T-square, kite, grand trine, mystic rectangle, yod and stellium, plus Thor's Hammer and the Boomerang as optional minor-aspect shapes. Only the largest shape is reported: a T-square that sits inside a grand cross isn't listed again, looking through the angle axes.
 - In synastry, points that three or more of the other person's points reach ("repeated contacts").
-- An overview of the aspects on the wheel, grouped by aspect type and sorted by orb, weight or rarity.
+- An overview of the aspects that count, grouped by aspect type and sorted by orb, weight or rarity, with a count of what your settings leave out.
 
 **Intensity visualizer** (`intensity.ts`, `rarity.ts`)
-- Brightens points and aspects by weight (personal points and tight orbs count most), by rarity, or by both.
-- A slider can hide the weaker aspects completely.
+- Brightens points and aspects by weight (aspect type, personal points and tight orbs), by rarity, or by both. It only changes the drawing, never what counts.
 
 **Synastry echoes** (`echo.ts`)
 - An echo is a cross-aspect that only exists because both people have a planet in nearly the same place, so it repeats an aspect one of them already has.
@@ -59,22 +58,25 @@ Then open the URL it prints (usually http://localhost:5173). The Firebase web co
 
 **Settings**
 - Three tabs: Basic, Aspects and Advanced.
-- Hiding a planet, node or angle in Basic removes it from the wheel, the aspects overview and the patterns. The summary page always shows everything.
+- One model everywhere (`counted.ts`): what the settings leave out is gone from the wheel, the lists and grid, info cards, patterns, summaries and exports, not just hidden.
+- What counts: aspect types, orbs, hidden points, axes, which contacts (all, or only those touching personal points), strength (drop the weakest third, or keep the strongest quarter, ranked by weight), and synastry echoes.
+- How it's drawn: the intensity visualizer and mirrored aspects. These never change what counts.
+- Hiding the DC, IC or South Node only hides its glyph: the axis counts while its other end is shown.
 - Presets are named sets of settings that can be saved, loaded, imported and exported.
 - Privacy mode hides degrees and birth details for screenshots.
 
 **Summary and chatbot export** (`summary.ts`)
 - A chart summary page with an aspect grid, element and modality balance, patterns and repeated contacts.
 - Copy or download the chart as markdown, with a ready-made prompt for a chatbot reading.
-- The export states the orb limits and which aspect types are switched off.
+- The export opens with the model the settings describe: the orb limits, the aspect types switched off, and everything else the settings leave out, so a chatbot reads an omission as a choice, not as missing from the chart.
 - It lists one line per angle axis, notes points sensitive to the birth time, and flags intercepted signs.
-- "Export only filtered aspects" makes the export follow the wheel's filters, and says so at the top.
 
 ## Where things live
 
 | File | What it does |
 |---|---|
-| `src/App.tsx` | State and wiring: chart modes, filters, the lists behind the wheel, summary and export |
+| `src/App.tsx` | State and wiring: chart modes, the wheel, summary and export |
+| `src/lib/counted.ts` | What counts: the one set of aspects, patterns and repeated contacts every view reads, and what the settings leave out |
 | `src/components/Wheel.tsx` | The SVG wheel: layout, zoom and pan, aspect lines and bundling, selection highlighting |
 | `src/components/Panels.tsx` | Drawers, the settings tabs and presets dock, modals, the info card, the summary page, the aspects overview |
 | `src/components/Auth.tsx` | Sign-in: email and password with verification, and Google |

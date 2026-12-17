@@ -71,18 +71,16 @@ export interface Settings {
   privacy: boolean;
   /** element/modality balance: weighted (Sun, Moon, Ascendant count more) or a plain count */
   balance: 'weighted' | 'basic';
-  /** brighten what matters on the wheel: nothing, by weight (personal points, tight orbs) or by rarity */
+  /** brighten what matters on the wheel: nothing, by weight (personal points, tight orbs) or by rarity. Drawing only: it never changes what counts. */
   intensity: 'none' | 'weights' | 'rarity' | 'both';
-  /** with the visualizer on: show every aspect, hide the weakest third, or keep only the strongest quarter */
-  intensityCut: 'all' | 'hideWeak' | 'strongest';
-  /** which aspects to draw: all, those touching a personal point (Sun–Mars or an angle), or only those between personal points */
+  /** what counts, by strength: every aspect, all but the weakest third, or only the strongest quarter (ranked by weight) */
+  strengthCut: 'all' | 'hideWeak' | 'strongest';
+  /** which contacts count: all, those touching a personal point (Sun–Mars or an angle), or only those between personal points */
   aspectPlanets: 'all' | 'touches' | 'personal';
   /** synastry echoes: contacts that repeat one person's own aspect because both share a planet position */
   echoes: 'show' | 'dim' | 'hide';
   /** how close (degrees) the two copies of a planet must be to count as shared */
   echoOrb: number;
-  /** summaries and exports list every aspect (true), or follow the planet filter like the wheel (false) */
-  exportAll: boolean;
   /** aspects to each axis at all (AC–DC, MC–IC, the nodes); hidden ends draw nothing either way */
   aspectsToAcAxis: boolean;
   aspectsToMcAxis: boolean;
