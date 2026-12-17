@@ -260,7 +260,7 @@ const READING_RULES = `How to read the lists:
 
 const TIME_RULE = `The "Birth-time sensitivity" notes say what a small error in a birth time would change (angles, a Moon or Ascendant near a sign line, planets on a house cusp). If something you lean on is listed there, say so.`;
 
-export const READ_PROMPT = `You are an experienced, plain-spoken astrologer. Below is a birth chart exported from my chart app (tropical zodiac). Read it for me:
+export const READ_PROMPT = `You are an experienced, plain-spoken astrologer. Below is a birth chart export (tropical zodiac). Read it for me:
 
 1. Start with the big three (Sun, Moon, Ascendant) and the chart ruler, and how they work together.
 2. Describe the element and modality balance and what it says about temperament.
@@ -278,7 +278,7 @@ ${TIME_RULE}
 
 `;
 
-export const COMPOSITE_PROMPT = `You are an experienced, plain-spoken astrologer. Below is a composite chart for two people, exported from my chart app. Read it as the chart of the relationship itself, not of either person: what the relationship is for, how it behaves (big three and chart ruler), its strongest aspects and themes, where it is likely to get stuck, and where it is strongest. Be specific and practical. Write for someone who isn't an astrologer: lead with what each contact means, and name the aspect behind it without listing them all or reciting orbs.
+export const COMPOSITE_PROMPT = `You are an experienced, plain-spoken astrologer. Below is a composite chart for two people (tropical zodiac). Read it as the chart of the relationship itself, not of either person: what the relationship is for, how it behaves (big three and chart ruler), its strongest aspects and themes, where it is likely to get stuck, and where it is strongest. Be specific and practical. Write for someone who isn't an astrologer: lead with what each contact means, and name the aspect behind it without listing them all or reciting orbs.
 
 ${READING_RULES}
 
@@ -288,7 +288,7 @@ The composite's angles and houses depend on both birth times, so treat them as a
 
 `;
 
-export const SKY_PROMPT = `You are an experienced, plain-spoken astrologer. Below is the current sky, exported from my chart app (tropical zodiac). Describe the general astrological weather right now: the sign emphasis and element balance, the tightest aspects between the planets, any retrogrades, and what kind of energy that suggests for anyone over the next few days. This is not a personal reading. Write for someone who isn't an astrologer: lead with what each contact means, and name the aspect behind it without listing them all or reciting orbs.
+export const SKY_PROMPT = `You are an experienced, plain-spoken astrologer. Below is the current sky (tropical zodiac). Describe the general astrological weather right now: the sign emphasis and element balance, the tightest aspects between the planets, any retrogrades, and what kind of energy that suggests for anyone over the next few days. This is not a personal reading. Write for someone who isn't an astrologer: lead with what each contact means, and name the aspect behind it without listing them all or reciting orbs.
 
 ${READING_RULES}
 
@@ -296,7 +296,7 @@ ${READING_RULES}
 
 `;
 
-export const TRANSIT_PROMPT = `You are an experienced, plain-spoken astrologer. Below are today's transits to my birth chart, exported from my chart app. Give me a reading for right now: which transits are most important (tightest orbs, slow outer planets, hits to the Sun, Moon, Ascendant or chart ruler), which houses are being activated, and what that suggests for the coming days. Keep it specific and practical. Write for someone who isn't an astrologer: lead with what each contact means, and name the aspect behind it without listing them all or reciting orbs.
+export const TRANSIT_PROMPT = `You are an experienced, plain-spoken astrologer. Below are today's transits to my birth chart (tropical zodiac). Give me a reading for right now: which transits are most important (tightest orbs, slow outer planets, hits to the Sun, Moon, Ascendant or chart ruler), which houses are being activated, and what that suggests for the coming days. Keep it specific and practical. Write for someone who isn't an astrologer: lead with what each contact means, and name the aspect behind it without listing them all or reciting orbs.
 
 ${READING_RULES}
 
@@ -307,7 +307,7 @@ ${TIME_RULE}
 `;
 
 /** The synastry prompt has to describe the export it sits on: echoes listed separately, or left out. */
-export const synastryPrompt = (echoesListed: boolean) => `You are an experienced, plain-spoken astrologer. Below is a synastry comparison between two birth charts, exported from my chart app. Explain the relationship dynamics: the strongest connections and tensions (tightest orbs first), the house overlays (where each person lands in the other's chart), and what this pairing is good at and where it needs work. Write for someone who isn't an astrologer: lead with what each contact means, and name the aspect behind it without listing them all or reciting orbs.
+export const synastryPrompt = (echoesListed: boolean) => `You are an experienced, plain-spoken astrologer. Below is a synastry comparison between two birth charts (tropical zodiac). Explain the relationship dynamics: the strongest connections and tensions (tightest orbs first), the house overlays (where each person lands in the other's chart), and what this pairing is good at and where it needs work. Write for someone who isn't an astrologer: lead with what each contact means, and name the aspect behind it without listing them all or reciting orbs.
 
 ${echoesListed
     ? 'The export lists "echoes" separately: contacts that only exist because both people have a planet in nearly the same place, so they repeat an aspect one person already has in their own chart. Treat them as background, not as connections specific to this pair, and don\'t rank them alongside the real cross-aspects. The aspect patterns and repeated contacts already leave echoes out.'
