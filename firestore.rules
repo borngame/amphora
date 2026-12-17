@@ -1,0 +1,45 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Each person's charts are theirs alone.
+    match /users/{uid}/charts/{chartId} {
+      // signed in as this user, with a confirmed email address (Google accounts always are)
+      function isOwner() { return request.auth != null && request.auth.uid == uid && request.auth.token.email_verified == true; }
+      function validChart() {
+        let c = request.resource.data;
+        return c.keys().hasOnly(['id', 'name', 'input', 'createdAt'])
+          && c.id == chartId
+          && c.name is string && c.name.size() <= 100
+          && c.input is map && c.input.keys().hasOnly(['date', 'time', 'place', 'lat', 'lon', 'tz', 'utc'])
+          && c.createdAt is string;
+      }
+      allow read, delete: if isOwner();
+      allow create, update: if isOwner() && validChart();
+    }
+    // Each person's settings: one small document, also theirs alone.
+    match /users/{uid}/prefs/settings {
+      allow read: if request.auth != null && request.auth.uid == uid && request.auth.token.email_verified == true;
+      allow write: if request.auth != null && request.auth.uid == uid && request.auth.token.email_verified == true
+        && request.resource.data.keys().size() <= 40
+        && request.resource.data.planets is map && request.resource.data.aspects is map;
+    }
+    // Named settings presets: the owner's alone, a name and a settings map each.
+    match /users/{uid}/presets/{presetId} {
+      function isOwner() { return request.auth != null && request.auth.uid == uid && request.auth.token.email_verified == true; }
+      function validPreset() {
+        let p = request.resource.data;
+        return p.keys().hasOnly(['id', 'name', 'createdAt', 'settings'])
+          && p.id == presetId
+          && p.name is string && p.name.size() > 0 && p.name.size() <= 60
+          && p.createdAt is string
+          && p.settings is map && p.settings.keys().size() <= 40;
+      }
+      allow read, delete: if isOwner();
+      allow create, update: if isOwner() && validPreset();
+    }
+    // Everything else is closed.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

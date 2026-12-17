@@ -1,0 +1,103 @@
+export type BodyId =
+  | 'Sun' | 'Moon' | 'Mercury' | 'Venus' | 'Mars' | 'Jupiter' | 'Saturn' | 'Uranus' | 'Neptune' | 'Pluto'
+  | 'NorthNode' | 'SouthNode' | 'Lilith' | 'ASC' | 'MC' | 'DC' | 'IC';
+
+export type HouseSystem = 'placidus' | 'whole' | 'equal' | 'porphyry';
+export type DecanSystem = 'chaldean' | 'triplicity';
+export type OrbMode = 'tight' | 'standard' | 'wide';
+export type DetailMode = 'simple' | 'aspects';
+
+export type AspectId =
+  | 'conjunction' | 'opposition' | 'trine' | 'square' | 'sextile'
+  | 'quincunx' | 'semisextile' | 'semisquare' | 'sesquiquadrate' | 'quintile';
+
+/** What the user typed, plus the resolved UTC instant. */
+export interface ChartInput {
+  date: string; // YYYY-MM-DD local
+  time: string; // HH:mm local
+  place: string;
+  lat: number;
+  lon: number; // east positive
+  tz: string; // IANA
+  utc: string; // ISO instant
+}
+
+export interface SavedChart {
+  id: string;
+  name: string;
+  input: ChartInput;
+  createdAt: string;
+}
+
+export interface Point {
+  id: BodyId;
+  lon: number;
+  retro: boolean;
+  /** daily motion in degrees (0 for points with no meaningful motion, e.g. a midpoint composite) */
+  speed?: number;
+  house: number; // 1-12
+}
+
+export interface ComputedChart {
+  points: Point[];
+  cusps: number[];
+  asc: number;
+  mc: number;
+  houseSystem: HouseSystem; // actually used (Placidus can fall back)
+}
+
+export interface Aspect {
+  id: string;
+  type: AspectId;
+  a: BodyId;
+  b: BodyId;
+  orb: number; // degrees from exact
+  /** for synastry: a belongs to chart A, b to chart B */
+  cross?: boolean;
+  /** which end sets the terms: the slower planet acts on the faster one; null = mutual (same planet in synastry) */
+  acts?: 'a' | 'b' | null;
+  /** applying (still building) / separating (past exact); null when it can't be told (angles, composites, two natal charts) */
+  applying?: boolean | null;
+  /** synastry: the contact only exists because both charts share a planet position (see lib/echo) */
+  echo?: import('../lib/echo').Echo;
+}
+
+export interface Settings {
+  planets: Record<BodyId, boolean>;
+  aspects: Record<AspectId, boolean>;
+  showDecans: boolean;
+  showDegrees: boolean;
+  /** Privacy mode: no degrees anywhere, no birth details on screen; orbs only in synastry/transits. */
+  privacy: boolean;
+  /** element/modality balance: weighted (Sun, Moon, Ascendant count more) or a plain count */
+  balance: 'weighted' | 'basic';
+  /** draw aspects to the Ascendant / Midheaven (also lets them join patterns) */
+  /** brighten what matters on the wheel: nothing, by weight (personal points, tight orbs) or by rarity */
+  intensity: 'none' | 'weights' | 'rarity' | 'both';
+  /** with the visualizer on: show every aspect, hide the weakest third, or keep only the strongest quarter */
+  intensityCut: 'all' | 'hideWeak' | 'strongest';
+  /** which aspects to draw: all, those touching a personal point (Sun–Mars or an angle), or only those between personal points */
+  aspectPlanets: 'all' | 'touches' | 'personal';
+  /** synastry echoes: contacts that repeat one person's own aspect because both share a planet position */
+  echoes: 'show' | 'dim' | 'hide';
+  /** how close (degrees) the two copies of a planet must be to count as shared */
+  echoOrb: number;
+  /** summaries and exports list every aspect (true), or follow the planet filter like the wheel (false) */
+  exportAll: boolean;
+  aspectsToAsc: boolean;
+  aspectsToMc: boolean;
+  aspectsToDc: boolean;
+  aspectsToIc: boolean;
+  orbMode: OrbMode;
+  decanSystem: DecanSystem;
+  houseSystem: HouseSystem;
+  detail: DetailMode;
+}
+
+/** A named set of settings the user can save and reapply. Privacy mode is never part of one. */
+export interface SettingsPreset {
+  id: string;
+  name: string;
+  createdAt: string;
+  settings: Partial<Settings>;
+}

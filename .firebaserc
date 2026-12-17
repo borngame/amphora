@@ -1,0 +1,7 @@
+{
+  "projects": {
+    "staging": "amphora-astro"
+  },
+  "targets": {},
+  "etags": {}
+}

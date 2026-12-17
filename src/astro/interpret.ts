@@ -1,0 +1,446 @@
+import { aspectOdds, oddsSentence, placementOdds, type RarityData } from '../lib/rarity';
+import type { Aspect, AspectId, BodyId, ComputedChart, DecanSystem, Point } from './types';
+import type { Member, Pattern, Stack } from './patterns';
+import { ASPECT_INFO, DIGNITY, ELEMENT_FEEL, ELEMENT_PATTERN, HOUSES, MODALITY_PATTERN, PATTERN_INFO, POINTS, SIGNS } from '../data/meanings';
+import { decanOf, decanRuler } from './decans';
+import { houseOf, norm } from './ephemeris';
+import { isAngle } from './aspects';
+
+/**
+ * Composes explanations from the atoms in data/meanings.ts.
+ * Nothing per-combination is stored: the relationships (dignity, rulership,
+ * element/modality, house overlays) are computed here.
+ *
+ * Text can carry inline links as tokens: ⟦kind:arg|label⟧
+ *   p:Moon:A  point (who = A or B)   s:3  sign index   h:7  house   a:<aspect id>
+ * InfoCard turns them into clickable links.
+ */
+
+export type Selection =
+  | { kind: 'point'; id: BodyId; who: 'A' | 'B' }
+  | { kind: 'sign'; index: number }
+  | { kind: 'house'; n: number }
+  | { kind: 'aspect'; id: string }
+  | { kind: 'pattern'; key: string };
+
+export interface Section { label: string; tone?: 'planet' | 'sign' | 'house' | 'aspect'; text: string; chips?: string[]; /** shown as a bulleted list under the text */ items?: string[] }
+export interface Explanation { title: string; glyph: string; subtitle: string; sections: Section[] }
+
+export interface Ctx {
+  A: ComputedChart; nameA: string;
+  B?: ComputedChart; nameB?: string;
+  aspects: Aspect[];
+  decanSystem: DecanSystem;
+  privacy?: boolean;
+  /** chart A is not a person: the current sky, or a composite (the relationship) */
+  subject?: 'sky' | 'relationship';
+  /** chart B is today's sky moving over chart A */
+  transit?: boolean;
+  patterns?: Pattern[];
+  /** synastry: planets hit by three or more of the other person's planets */
+  stacks?: Stack[];
+  /** birth-frequency tables (loaded lazily); latitudes for the Ascendant's odds */
+  rarity?: RarityData; latA?: number; latB?: number;
+}
+
+const ord = (n: number) => n + (['th', 'st', 'nd', 'rd'][(n % 100 > 10 && n % 100 < 14) ? 0 : n % 10] ?? 'th');
+const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+const signOf = (lon: number) => Math.floor(norm(lon) / 30);
+export const fmtDeg = (lon: number) => {
+  const l = norm(lon); let d = Math.floor(l % 30), m = Math.round((l % 1) * 60);
+  if (m === 60) { m = 0; d += 1; }
+  return `${d}°${String(m).padStart(2, '0')}′ ${SIGNS[signOf(l)].name}`;
+};
+
+/* ---- link tokens ---- */
+const lp = (id: BodyId, who: 'A' | 'B' = 'A', label = POINTS[id].name) => `⟦p:${id}:${who}|${label}⟧`;
+const ls = (i: number, label = SIGNS[i].name) => `⟦s:${i}|${label}⟧`;
+const lh = (n: number, label = `${ord(n)} house`) => `⟦h:${n}|${label}⟧`;
+/** aspect link; the type rides along so the link can show the aspect's symbol */
+const la = (id: string, label: string, type?: AspectId) => `⟦a:${id}${type ? `~${type}` : ''}|${label}⟧`;
+const lx = (key: string, label: string) => `⟦x:${key}|${label}⟧`;
+/** rarity applies to real people: natal charts and synastry, not the sky, composites or transits */
+const rarityOn = (ctx: Ctx) => !!ctx.rarity && !ctx.subject && !ctx.transit;
+/** strip link tokens (for plain-text uses) */
+export const plain = (t: string) => t.replace(/⟦[^|⟧]+\|([^⟧]+)⟧/g, '$1');
+
+/** The sky on its own has no houses: they belong to a place, and the sky alone has none. */
+const noHouses = (ctx: Ctx) => ctx.subject === 'sky' && !ctx.B;
+
+/** "the Moon", "the North Node", but plain "Venus" */
+const theName = (id: BodyId) => (['Sun', 'Moon', 'NorthNode', 'SouthNode', 'ASC', 'MC', 'DC', 'IC'].includes(id) ? 'the ' : '') + POINTS[id].name;
+
+/* ---- ownership phrasing ---- */
+// whose chart is it? "your" (natal), "Sam's" (synastry), "the" (the sky)
+const whose = (ctx: Ctx, owner?: string) => (owner ? `${owner}'s` : ctx.subject === 'sky' ? 'the' : ctx.subject === 'relationship' ? "the relationship's" : 'your');
+/** "your love nature" -> "Sam's love nature" / "the collective love nature" */
+const poss = (noun: string, ctx: Ctx, owner?: string) =>
+  owner ? noun.replace(/^your /, `${owner}'s `)
+  : ctx.subject === 'sky' ? noun.replace(/^your /, 'the collective ')
+  : ctx.subject === 'relationship' ? noun.replace(/^your /, "the relationship's ")
+  : noun;
+
+function dignityLine(id: BodyId, sign: number): string | null {
+  const d = DIGNITY[id]; if (!d) return null;
+  const s = ls(sign), p = POINTS[id].name;
+  if (d.domicile.includes(sign)) return `${p} rules ${s}, so it is at home here. It acts freely and in character.`;
+  if (d.exalt === sign) return `${p} is exalted in ${s}. It is honoured here and tends to show its best side.`;
+  if (d.detriment.includes(sign)) return `${p} is in detriment in ${s}, the sign opposite its home. It has to work in a style that does not come naturally, so it can be awkward and also unusually inventive.`;
+  if (d.fall === sign) return `${p} is in fall in ${s}. It feels undervalued here and has to earn its confidence.`;
+  return null;
+}
+
+/** Houses whose cusp sign this planet rules (traditional ruler or modern co-ruler). */
+function housesRuled(id: BodyId, chart: ComputedChart): number[] {
+  return chart.cusps.map((c, i) => ({ s: SIGNS[signOf(c)], n: i + 1 })).filter(({ s }) => s.ruler === id || s.coRuler === id).map((x) => x.n);
+}
+
+const pt = (c: ComputedChart, id: BodyId) => c.points.find((p) => p.id === id);
+
+/** Position text with a linked sign; privacy mode drops the degrees. */
+const posText = (lon: number, ctx: Ctx) => {
+  const si = signOf(lon);
+  if (ctx.privacy) return ls(si);
+  const l = norm(lon); let d = Math.floor(l % 30), m = Math.round((l % 1) * 60);
+  if (m === 60) { m = 0; d += 1; }
+  return `${d}°${String(m).padStart(2, '0')}′ ${ls(si)}`;
+};
+/** Orbs are hidden in privacy mode for a single chart, kept for synastry/transits. */
+const showOrb = (ctx: Ctx) => !ctx.privacy || !!ctx.B;
+
+/** "Moon at 2°03′ Gemini, in your 12th house". Houses link only for chart A (the wheel's houses). */
+function placementLine(p: Point, ctx: Ctx, who: 'A' | 'B', owner?: string, linkName = false) {
+  const name = linkName ? lp(p.id, who) : POINTS[p.id].name;
+  const where = `${name} ${ctx.privacy ? 'in' : 'at'} ${posText(p.lon, ctx)}${p.retro ? ' (retrograde)' : ''}`;
+  if (noHouses(ctx)) return where;
+  const house = who === 'A' ? lh(p.house) : `${ord(p.house)} house`;
+  return `${where}, in ${whose(ctx, owner)} ${house}`;
+}
+
+/** one bullet: aspect glyph first, then the aspect and the other point, both clickable */
+function aspectItem(a: Aspect, ctx: Ctx, from: BodyId, fromWho: 'A' | 'B') {
+  const otherId = ctx.B ? (fromWho === 'A' ? a.b : a.a) : a.a === from ? a.b : a.a;
+  const otherWho: 'A' | 'B' = ctx.B ? (fromWho === 'A' ? 'B' : 'A') : 'A';
+  const owner = ctx.B && !ctx.transit ? `${otherWho === 'A' ? ctx.nameA : ctx.nameB}'s ` : ctx.transit && otherWho === 'B' ? 'transiting ' : '';
+  const info = ASPECT_INFO[a.type];
+  return `${la(a.id, info.name, a.type)} ${owner}${lp(otherId, otherWho)}${showOrb(ctx) ? ` · ${a.orb.toFixed(1)}°` : ''}${a.echo ? ' · echo' : ''}`;
+}
+
+/** why a synastry contact is only an echo of something one person already has */
+function echoText(a: Aspect, ctx: Ctx) {
+  const e = a.echo!, nA = ctx.nameA, nB = ctx.nameB ?? 'the other person';
+  const via = POINTS[e.via].name, gap = `${e.gap.toFixed(1)}°`;
+  if (e.owner === 'both')
+    return `You were both born with ${lp(e.via, 'A', via)} in nearly the same place (${gap} apart). Everyone born around the same time shares that, so this describes your generation more than the two of you.`;
+  const [owner, other] = e.owner === 'A' ? [nA, nB] : [nB, nA];
+  const otherPt = e.via === a.a ? a.b : a.a, otherName = POINTS[otherPt].name;
+  const repeats = e.natal
+    ? `${owner}'s own ${otherName} ${ASPECT_INFO[e.natal.type].name.toLowerCase()} ${via} (${e.natal.orb.toFixed(1)}° in ${owner}'s chart)`
+    : `a contact ${owner} nearly has already, between ${otherName} and ${via}`;
+  return `${other}'s ${via} sits ${gap} from ${owner}'s own ${via}, so this contact repeats ${repeats}. Anyone born around the same time as ${other} would make it with ${owner}. It switches on ${owner}'s existing pattern rather than saying something about the two of you.`;
+}
+
+/** What this placement means for its owner: sign, house, dignity, retrograde, rulership and decan in a few sentences. */
+function fitsTogether(p: Point, chart: ComputedChart, who: 'A' | 'B', owner: string | undefined, ctx: Ctx): string {
+  const info = POINTS[p.id], si = signOf(p.lon), sign = SIGNS[si], house = HOUSES[p.house - 1];
+  const hLink = (label?: string) => (who === 'A' ? lh(p.house, label) : (label ?? `${ord(p.house)} house`));
+  const sel = { id: p.id, who };
+  // house wording is written for "you"; with a named owner it becomes theirs
+  const arena = owner ? house.arena.replace(/\byour\b/g, `${owner}'s`) : house.arena;
+  const together: string[] = [];
+  if (p.id === 'ASC' && ctx.subject === 'relationship') together.push(`Together you come across ${sign.style}. When people see the two of you as a pair, ${ls(si)} is what they meet first.`);
+  else if (p.id === 'MC' && ctx.subject === 'relationship') together.push(`What the relationship builds and shows to the world has a ${ls(si)} flavour (${sign.keywords}), reached through the ${hLink()}: ${house.keywords}.`);
+  else if (p.id === 'ASC') together.push(ctx.subject === 'sky'
+    ? `Right now ${ls(si)} is rising, so whatever begins at this moment takes on its manner: ${sign.style}.`
+    : `${owner ?? 'You'} come${owner ? 's' : ''} across ${sign.style}. People meet ${ls(si)} first, before anything else in the chart.`);
+  else if (p.id === 'MC') together.push(ctx.subject === 'sky'
+    ? `The Midheaven is in ${ls(si)} right now, giving public events and headlines a ${sign.name} flavour (${sign.keywords}).`
+    : `The public role ${owner ?? 'you'} grow${owner ? 's' : ''} into has a ${ls(si)} flavour (${sign.keywords}), and it is reached through the ${hLink()}: ${house.keywords}.`);
+  else if (noHouses(ctx)) together.push(`Right now ${theName(p.id)} expresses ${poss(info.noun, ctx, owner)} ${sign.style}.`);
+  else together.push(`${cap(theName(p.id))} expresses ${poss(info.noun, ctx, owner)} ${sign.style}, and it plays out ${arena}.`);
+  const dig = dignityLine(p.id, si); if (dig) together.push(dig);
+  if (p.retro) together.push(`${info.name} is retrograde, which turns it inward: more reflective and second-guessing, slower to show itself.`);
+  const ruled = noHouses(ctx) ? [] : housesRuled(p.id, chart);
+  if (ruled.length) together.push(`${cap(theName(p.id))} also rules ${whose(ctx, owner)} ${ruled.map((n) => (sel.who === 'A' ? lh(n) : `${ord(n)} house`)).join(' and ')} (${ruled.map((n) => HOUSES[n - 1].keywords).join('; ')}), so how it is doing here feeds directly into ${ruled.length > 1 ? 'those areas' : 'that area'}.`);
+  const dIdx = decanOf(p.lon), dRuler = decanRuler(dIdx, ctx.decanSystem);
+  // decan ordinal narrows the degree to a 10° band, so privacy mode leaves it out
+  if (!ctx.privacy) together.push(`It sits in the ${ord((dIdx % 3) + 1)} decan of ${ls(si)}, sub-ruled by ${lp(dRuler, sel.who)}, which adds a note of ${POINTS[dRuler].keywords}.`);
+  return together.join(' ');
+}
+
+export function explainPoint(sel: { id: BodyId; who: 'A' | 'B' }, ctx: Ctx): Explanation {
+  const chart = sel.who === 'B' && ctx.B ? ctx.B : ctx.A;
+  const owner = ctx.B ? (sel.who === 'B' ? ctx.nameB : ctx.nameA) : undefined;
+  const p = pt(chart, sel.id)!;
+  const info = POINTS[p.id], si = signOf(p.lon), sign = SIGNS[si], house = HOUSES[p.house - 1];
+  const hLink = (label?: string) => (sel.who === 'A' ? lh(p.house, label) : (label ?? `${ord(p.house)} house`));
+  const sections: Section[] = [];
+  sections.push({ label: info.name, tone: 'planet', text: info.description });
+  sections.push({ label: `In ${ls(si)}`, tone: 'sign', text: `${sign.description} Here, ${theName(p.id)} expresses ${poss(info.noun, ctx, owner)} ${sign.style}.` });
+  if (p.id !== 'ASC' && !noHouses(ctx)) sections.push({ label: `In the ${hLink()}`, tone: 'house', text: house.description });
+
+  sections.push({ label: 'How it fits together', text: fitsTogether(p, chart, sel.who, owner, ctx) });
+
+  // Synastry / transits: overlay into the other chart's houses
+  if (ctx.B) {
+    const other = sel.who === 'A' ? ctx.B : ctx.A, otherName = sel.who === 'A' ? ctx.nameB : ctx.nameA;
+    const h = houseOf(p.lon, other.cusps);
+    const hl = sel.who === 'B' ? lh(h) : `${ord(h)} house`;
+    sections.push({ label: `In ${otherName}'s chart`, tone: 'house', text: `${owner}'s ${info.name} falls in ${otherName}'s ${hl}. ${otherName} feels ${owner}'s ${info.keywords} ${HOUSES[h - 1].arena}.` });
+  }
+
+  const inPatterns = (ctx.patterns ?? []).filter((pt) => pt.members.some((m) => m.id === p.id && m.who === sel.who));
+  if (inPatterns.length) sections.push({ label: 'Part of a pattern', tone: 'aspect', text: '', items: inPatterns.map((pt) => {
+    const others = pt.members.filter((m) => !(m.id === p.id && m.who === sel.who)).map((m) => memberName(m, ctx));
+    const role = pt.apex && pt.apex.id === p.id && pt.apex.who === sel.who ? `, as its ${FOCAL[pt.type]}` : '';
+    return `${lx(pt.key, `${aOrAn(PATTERN_INFO[pt.type].name)} ${PATTERN_INFO[pt.type].name}`)} with ${listJoin(others)}${role}.`;
+  }) });
+  const stack = (ctx.stacks ?? []).find((s) => s.target.id === p.id && s.target.who === sel.who);
+  if (stack) sections.push({ label: 'A main thread', tone: 'aspect', text: `${stack.from.length} of ${sel.who === 'A' ? ctx.nameB : ctx.nameA}'s planets (${listJoin(stack.from.map((m) => memberName(m, ctx)))}) aspect this ${info.name}. That makes it one of the threads the relationship keeps coming back to: ${poss(info.noun, ctx, owner)} keeps getting switched on.` });
+  const mine = ctx.aspects.filter((a) => (ctx.B ? (sel.who === 'A' ? a.a === p.id : a.b === p.id) : a.a === p.id || a.b === p.id));
+  if (mine.length) sections.push({ label: ctx.B ? 'Contacts with the other chart' : 'Aspects', tone: 'aspect', text: '', items: mine.map((a) => aspectItem(a, ctx, p.id, sel.who)) });
+  const odds = rarityOn(ctx) ? placementOdds(ctx.rarity!, p.id, si, sel.who === 'B' ? ctx.latB : ctx.latA) : null;
+  if (odds) sections.push({ label: 'How common', text: oddsSentence(odds, ctx.rarity!.window) });
+
+  return { title: owner ? `${owner}'s ${info.name}` : info.name, glyph: info.glyph, subtitle: placementLine(p, ctx, sel.who, owner), sections };
+}
+
+export function aspectLabel(a: Aspect, ctx: Ctx) {
+  const n1 = ctx.B ? `${ctx.nameA}'s ${POINTS[a.a].name}` : POINTS[a.a].name;
+  const n2 = ctx.B ? `${ctx.nameB}'s ${POINTS[a.b].name}` : POINTS[a.b].name;
+  return `${n1} ${ASPECT_INFO[a.type].glyph} ${n2}${showOrb(ctx) ? ` · ${a.orb.toFixed(1)}°` : ''}`;
+}
+
+function elementRelation(s1: number, s2: number, type: Aspect['type']): string {
+  const a = SIGNS[s1], b = SIGNS[s2];
+  const dist = Math.min(norm((s2 - s1) * 30), norm((s1 - s2) * 30)) / 30; // sign distance 0..6
+  const expected: Partial<Record<Aspect['type'], number>> = { conjunction: 0, opposition: 6, trine: 4, square: 3, sextile: 2, quincunx: 5, semisextile: 1 };
+  const parts: string[] = [];
+  if (a.element === b.element) parts.push(`${s1 === s2 ? `Both sit in ${ls(s1)}` : `${ls(s1)} and ${ls(s2)} are both`} ${ELEMENT_FEEL[a.element]}, so they speak the same language.`);
+  else if ((['Fire', 'Air'].includes(a.element) && ['Fire', 'Air'].includes(b.element)) || (['Earth', 'Water'].includes(a.element) && ['Earth', 'Water'].includes(b.element)))
+    parts.push(`${ls(s1)} (${a.element.toLowerCase()}) and ${ls(s2)} (${b.element.toLowerCase()}) feed each other.`);
+  else parts.push(`${ls(s1)} (${a.element.toLowerCase()}) and ${ls(s2)} (${b.element.toLowerCase()}) work in very different ways, which is where the friction or the learning comes from.`);
+  if (a.modality === b.modality && a !== b) parts.push(`Both signs are ${a.modality.toLowerCase()}, so neither backs down easily.`);
+  if (dist === 6) parts.push(`They are opposite signs: two halves of one axis.`);
+  const exp = expected[type];
+  if (exp !== undefined && exp !== dist) parts.push(`This is an out-of-sign aspect: the degrees line up but the signs do not, so it is subtler and harder to spot.`);
+  return parts.join(' ');
+}
+
+/* ---- direction ---- */
+
+/** How each aspect type carries the action from one planet to the other */
+const MANNER: Record<Aspect['type'], string> = {
+  conjunction: 'directly: the two act as one',
+  trine: 'easily, almost without effort',
+  sextile: 'helpfully, once it is put to use',
+  square: 'under pressure, pushing for action',
+  opposition: 'through a push and pull, often played out with other people',
+  quincunx: 'awkwardly, needing constant small adjustments',
+  semisextile: 'subtly',
+  semisquare: 'with a low, nagging friction',
+  sesquiquadrate: 'with a restless friction',
+  quintile: 'creatively',
+};
+const EASY = new Set<Aspect['type']>(['trine', 'sextile', 'semisextile', 'quintile']);
+const HARD = new Set<Aspect['type']>(['square', 'opposition', 'quincunx', 'semisquare', 'sesquiquadrate']);
+
+/** "your Moon", "Sam's Moon", "the Moon" (sky), "transiting Saturn" — with the planet linked */
+function sideName(id: BodyId, side: 'A' | 'B', ctx: Ctx) {
+  const link = lp(id, side);
+  if (ctx.transit) return side === 'B' ? `transiting ${link}` : `your natal ${link}`;
+  if (ctx.B) return `${side === 'A' ? ctx.nameA : ctx.nameB}'s ${link}`;
+  return `${whose(ctx)} ${link}`;
+}
+
+function directionText(a: Aspect, ctx: Ctx): string {
+  const sideB: 'A' | 'B' = ctx.B ? 'B' : 'A';
+  const parts: string[] = [];
+  if (a.acts == null) {
+    parts.push(`Both people bring ${theName(a.a)} here, so it runs both ways: each mirrors the other's ${POINTS[a.a].keywords}.`);
+  } else {
+    const [actId, actSide, recId, recSide] = a.acts === 'a' ? [a.a, 'A' as const, a.b, sideB] : [a.b, sideB, a.a, 'A' as const];
+    // the slower planet (or the moving sky) acts on the faster one
+    const actor = ctx.B || ctx.transit ? sideName(actId, actSide, ctx) : lp(actId, actSide, cap(theName(actId)));
+    const receiver = sideName(recId, recSide, ctx);
+    parts.push(`${cap(actor)} ${POINTS[actId].acts.replace('{x}', receiver)}. It works ${MANNER[a.type]}.`);
+  }
+  if (a.applying != null) {
+    if (ctx.transit) parts.push(a.applying ? 'The transit is applying: still building toward exact, so its effect is on the way.' : 'The transit is separating: past exact, so its effect is easing off.');
+    else if (ctx.subject === 'sky') parts.push(a.applying ? 'It is applying: building toward exact over the coming days.' : 'It is separating: already past exact and fading.');
+    else parts.push(a.applying ? 'This aspect is applying (the faster planet was still moving toward exact), so its theme tends to keep building over a lifetime.' : 'This aspect is separating (already past exact), so it tends to feel settled, a long-familiar part of the personality.');
+  }
+  return parts.join(' ');
+}
+
+/** Synastry only: a line from each person's side */
+function rolesText(a: Aspect, ctx: Ctx): string | null {
+  if (!ctx.B || ctx.transit || a.acts == null) return null;
+  const [actId, actName, recName] = a.acts === 'a' ? [a.a, ctx.nameA, ctx.nameB] : [a.b, ctx.nameB, ctx.nameA];
+  const tone = EASY.has(a.type) ? 'This one usually feels good to both.' : HARD.has(a.type) ? 'It can chafe as much as it helps.' : 'It is strong and hard to ignore.';
+  return `${recName} may feel ${POINTS[actId].felt}. ${actName} may end up as ${POINTS[actId].role}. ${tone}`;
+}
+
+export function explainAspect(id: string, ctx: Ctx): Explanation | null {
+  const a = ctx.aspects.find((x) => x.id === id); if (!a) return null;
+  const cA = ctx.A, cB = ctx.B ?? ctx.A;
+  const whoB: 'A' | 'B' = ctx.B ? 'B' : 'A';
+  const p = pt(cA, a.a)!, q = pt(cB, a.b)!;
+  const info = ASPECT_INFO[a.type];
+  const ownA = ctx.B ? ctx.nameA : undefined, ownB = ctx.B ? ctx.nameB : undefined;
+  const strength = a.orb < 1 ? 'Almost exact: a strong, automatic pattern, often more obvious to others than to the person.' : a.orb < 3 ? 'A close orb: clearly felt.' : 'A wider orb: weaker, but often easier to notice and work with on purpose.';
+  const sections: Section[] = [
+    { label: info.name, tone: 'aspect', text: `${info.description} ${strength}` },
+    ...(a.echo ? [{ label: 'An echo', tone: 'aspect' as const, text: echoText(a, ctx) }] : []),
+    // Synastry: what each point is, once, then what it means for each person in their own chart.
+    // Elsewhere (one chart, transits): each end with its placement and description.
+    ...(ctx.B && !ctx.transit
+      ? [
+        ...[...new Set([a.a, a.b])].map((id) => ({ label: POINTS[id].name, tone: 'planet' as const, text: POINTS[id].description })),
+        { label: lp(a.a, 'A', `${ownA}'s ${POINTS[a.a].name}`), tone: 'planet' as const, text: `${placementLine(p, ctx, 'A', ownA)}. ${fitsTogether(p, cA, 'A', ownA, ctx)}` },
+        { label: lp(a.b, whoB, `${ownB}'s ${POINTS[a.b].name}`), tone: 'planet' as const, text: `${placementLine(q, ctx, whoB, ownB)}. ${fitsTogether(q, cB, whoB, ownB, ctx)}` },
+      ]
+      : [
+        { label: lp(a.a, 'A', `${ownA ? ownA + "'s " : ''}${POINTS[a.a].name}`), tone: 'planet' as const, text: `${placementLine(p, ctx, 'A', ownA)}. ${POINTS[a.a].description}` },
+        { label: lp(a.b, whoB, `${ownB ? ownB + "'s " : ''}${POINTS[a.b].name}`), tone: 'planet' as const, text: `${placementLine(q, ctx, whoB, ownB)}. ${POINTS[a.b].description}` },
+      ]),
+    { label: 'How it fits together', text: `${cap(poss(POINTS[a.a].noun, ctx, ownA))} and ${poss(POINTS[a.b].noun, ctx, ownB)} ${info.connector}. ${elementRelation(signOf(p.lon), signOf(q.lon), a.type)}` },
+    { label: 'Which way it runs', tone: 'aspect', text: directionText(a, ctx) },
+  ];
+  if (rarityOn(ctx)) {
+    const o = aspectOdds(ctx.rarity!, a, p.lon, q.lon, !!ctx.B);
+    if (o) {
+      if (!showOrb(ctx)) o.what = o.what.replace(/ within [\d.]+°/, ' this close');
+      sections.push({ label: 'How common', text: oddsSentence(o, ctx.rarity!.window) });
+    }
+  }
+  const roles = rolesText(a, ctx);
+  if (roles) sections.push({ label: 'How each of you may feel it', text: roles });
+  if (ctx.B) {
+    const hBinA = houseOf(q.lon, ctx.A.cusps), hAinB = houseOf(p.lon, ctx.B.cusps);
+    sections.push({ label: 'House overlays', tone: 'house', text: `${ctx.nameB}'s ${lp(a.b, 'B', POINTS[a.b].name)} lands in ${ctx.nameA}'s ${lh(hBinA)} (${HOUSES[hBinA - 1].keywords}). ${ctx.nameA}'s ${lp(a.a, 'A', POINTS[a.a].name)} lands in ${ctx.nameB}'s ${ord(hAinB)} house (${HOUSES[hAinB - 1].keywords}). Those are the areas of life where this contact is felt.` });
+  }
+  return {
+    title: `${POINTS[a.a].name} ${info.name.toLowerCase()} ${POINTS[a.b].name}`,
+    glyph: info.glyph,
+    subtitle: `${info.nature}${showOrb(ctx) ? ` · orb ${a.orb.toFixed(2)}°` : ''}${a.applying === true ? ' · applying' : a.applying === false ? ' · separating' : ''}${ctx.transit ? ' · transit' : ctx.B ? ' · between charts' : ''}${a.echo ? ' · echo' : ''}`,
+    sections,
+  };
+}
+
+export function explainSign(index: number, ctx: Ctx): Explanation {
+  const s = SIGNS[index], c = ctx.A;
+  const sections: Section[] = [
+    { label: s.symbol, tone: 'sign', text: s.metaphor },
+    { label: s.name, tone: 'sign', text: `${s.description} What drives it: ${s.drive}. A ${s.modality.toLowerCase()} ${s.element.toLowerCase()} sign.`, chips: s.keywords.split(', ') },
+    { label: 'At its best, and at its worst', tone: 'sign', text: `At its best: ${s.best}. At its worst: ${s.worst}.` },
+  ];
+  // Which houses does this sign colour?
+  const houses = c.cusps.map((_, i) => i + 1).filter((n) => {
+    const a = c.cusps[n - 1], b = c.cusps[n % 12];
+    return norm(index * 30 - a) < norm(b - a) || signOf(a) === index;
+  });
+  if (houses.length && !noHouses(ctx)) {
+    // one sentence, the style said once: "In the 1st house (…) and the 12th house (…), things are handled …"
+    const list = houses.map((n) => `the ${lh(n)} (${HOUSES[n - 1].keywords})`).join(' and ');
+    sections.push({ label: 'Where it falls', tone: 'house', text: `In ${list}, ${s.name} handles things ${s.style}.` });
+  }
+  const rulers = [s.ruler, s.coRuler].filter(Boolean) as BodyId[];
+  const rl = rulers.map((r) => { const rp = pt(c, r)!; return noHouses(ctx)
+    ? `${lp(r)}, which rules ${s.name}, is in ${ls(signOf(rp.lon))} right now, so ${s.name} matters are coloured by ${SIGNS[signOf(rp.lon)].name}'s style: ${SIGNS[signOf(rp.lon)].keywords}.`
+    : `${lp(r)}, which rules ${s.name}, sits in ${ls(signOf(rp.lon))} in the ${lh(rp.house)}. Anything ${s.name} touches in this chart is steered from there: ${HOUSES[rp.house - 1].keywords}.`; });
+  sections.push({ label: 'Its ruler', tone: 'planet', text: rl.join(' ') });
+  const inside = c.points.filter((p) => signOf(p.lon) === index && !(noHouses(ctx) && isAngle(p.id)));
+  if (inside.length) sections.push({ label: `Planets in ${s.name}`, tone: 'planet', text: inside.map((p) => `${lp(p.id)} brings ${POINTS[p.id].keywords}.`).join(' ') });
+  return { title: s.name, glyph: s.glyph, subtitle: `${s.element} · ${s.modality} · ruled by ${rulers.map((r) => lp(r)).join(' & ')}`, sections };
+}
+
+export function explainHouse(n: number, ctx: Ctx): Explanation {
+  const h = HOUSES[n - 1], c = ctx.A, own = ctx.B ? ctx.nameA : undefined;
+  const ci = signOf(c.cusps[n - 1]), cuspSign = SIGNS[ci];
+  const approach = ctx.subject === 'sky' && !own
+    ? `${cap(h.keywords)} are approached ${cuspSign.style} right now.`
+    : ctx.subject === 'relationship'
+    ? `As a pair, you approach ${h.keywords} ${cuspSign.style}.`
+    : `${own ?? 'You'} approach${own ? 'es' : ''} ${h.keywords} ${cuspSign.style}.`;
+  const sections: Section[] = [
+    { label: h.name, tone: 'house', text: h.description },
+    { label: `${ls(ci)} on the cusp`, tone: 'sign', text: `The house opens ${ctx.privacy ? 'in' : 'at'} ${posText(c.cusps[n - 1], ctx)}. ${approach}` },
+  ];
+  const r = pt(c, cuspSign.ruler)!;
+  sections.push({ label: 'Its ruler', tone: 'planet', text: `${lp(r.id)} rules ${ls(ci)}, so it is the ruler of this house. It sits in ${ls(signOf(r.lon))} in the ${lh(r.house)}${r.house === n ? ' (its own house), which keeps this area self-contained and strong' : `, which links ${h.keywords} to ${HOUSES[r.house - 1].keywords}`}.` });
+  const inside = c.points.filter((p) => p.house === n && !isAngle(p.id));
+  sections.push({ label: inside.length ? 'Planets here' : 'Empty house', tone: 'planet', text: inside.length ? inside.map((p) => `${lp(p.id)} brings ${POINTS[p.id].keywords} into this area.`).join(' ') : 'No planets here. An empty house is not a dead one. It runs through its ruler and the sign on its cusp, and tends to be less of a preoccupation.' });
+  if (ctx.B) {
+    const guests = ctx.B.points.filter((p) => houseOf(p.lon, c.cusps) === n);
+    if (guests.length) sections.push({ label: `${ctx.nameB}'s planets here`, tone: 'planet', text: `${guests.map((p) => lp(p.id, 'B')).join(', ')} from ${ctx.nameB}'s chart land${guests.length === 1 ? 's' : ''} in ${ctx.nameA}'s ${ord(n)} house. ${ctx.nameB} activates ${ctx.nameA}'s ${h.keywords}.` });
+  }
+  return { title: `${ord(n)} house`, glyph: String(n), subtitle: h.keywords, sections };
+}
+
+const FOCAL: Partial<Record<Pattern['type'], string>> = { tsquare: 'apex', yod: 'apex', kite: 'tail' };
+const aOrAn = (w: string) => (/^[aeiou]/i.test(w) ? 'An' : 'A');
+const listJoin = (xs: string[]) => (xs.length < 3 ? xs.join(' and ') : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`);
+/** a pattern member as a link, with its owner in synastry */
+function memberName(m: { id: BodyId; who: 'A' | 'B' }, ctx: Ctx) {
+  return ctx.B && !ctx.transit ? `${m.who === 'A' ? ctx.nameA : ctx.nameB}'s ${lp(m.id, m.who)}` : ctx.transit && m.who === 'B' ? `transiting ${lp(m.id, 'B')}` : lp(m.id, m.who);
+}
+
+export function explainPattern(key: string, ctx: Ctx): Explanation | null {
+  const pt = (ctx.patterns ?? []).find((x) => x.key === key); if (!pt) return null;
+  const info = PATTERN_INFO[pt.type];
+  const houses = !noHouses(ctx);
+  const where = (m: { id: BodyId; who: 'A' | 'B'; lon: number; house: number }) => {
+    const h = m.who === 'B' && ctx.B ? houseOf(m.lon, ctx.A.cusps) : m.house; // houses are always read in chart A
+    const si = signOf(m.lon);
+    const focal = pt.apex && pt.apex.id === m.id && pt.apex.who === m.who && FOCAL[pt.type] ? ` · ${FOCAL[pt.type]}` : '';
+    return `${memberName(m, ctx)} ${ls(si)}${houses && m.id !== 'ASC' ? ` (${lh(h, String(h))})` : ''}${focal}`;
+  };
+  const sections: Section[] = [{ label: info.name, tone: 'aspect', text: info.description }];
+  sections.push({ label: 'Who is in it', tone: 'planet', text: '', items: pt.members.map(where) });
+  if (pt.type === 'stellium') {
+    const s = pt.sign != null ? SIGNS[pt.sign] : undefined;
+    const parts: string[] = [];
+    if (s) parts.push(`Everything here is done ${s.style}.`);
+    if (pt.house && houses) parts.push(`${s ? 'They all sit in' : 'All in'} the ${lh(pt.house)}, so ${HOUSES[pt.house - 1].keywords} take up a lot of ${whose(ctx)} attention.`);
+    parts.push(`The planets blend: ${listJoin(pt.members.map((m) => POINTS[m.id].keywords.split(',')[0]))} all run together here.`);
+    sections.push({ label: 'How it fits together', text: parts.join(' ') });
+  }
+  if (pt.apex) {
+    const a = pt.apex, others = pt.members.filter((m) => !(m.id === a.id && m.who === a.who));
+    const h = a.who === 'B' && ctx.B ? houseOf(a.lon, ctx.A.cusps) : a.house;
+    const arena = houses && a.id !== 'ASC' ? ` It plays out ${HOUSES[h - 1].arena}.` : '';
+    sections.push({ label: `The ${FOCAL[pt.type]}: ${lp(a.id, a.who)}`, tone: 'planet', text: `${cap(memberName(a, ctx))} is ${info.focal}. What ${listJoin(others.map((m) => memberName(m, ctx)))} stir up gets channelled through ${theName(a.id)} (${POINTS[a.id].keywords}).${arena}` });
+  }
+  if (pt.empty?.filled) {
+    const f = pt.empty.filled;
+    sections.push({ label: 'Opposite the apex', tone: 'sign', text: `The point opposite the apex, in ${ls(signOf(pt.empty.lon))}, isn't empty: ${memberName({ id: f.id, who: f.who } as Member, ctx)} sits ${f.gap.toFixed(1)}° from it. It doesn't square both ends closely enough to make a grand cross, but the balancing energy a T-square usually lacks is already there in the chart.` });
+  } else if (pt.empty) {
+    sections.push({ label: 'The empty point', tone: 'sign', text: `Opposite the apex, ${ls(signOf(pt.empty.lon))}${houses ? ` in the ${lh(pt.empty.house)}` : ''} is empty. Building that sign's qualities (${SIGNS[signOf(pt.empty.lon)].keywords})${houses ? ` in that area of life (${HOUSES[pt.empty.house - 1].keywords})` : ''} is the classic way to balance a T-square.` });
+  }
+  const notes: string[] = [];
+  if (pt.modality && (pt.type === 'tsquare' || pt.type === 'grandcross')) notes.push(MODALITY_PATTERN[pt.modality]);
+  if (pt.type === 'grandtrine' || pt.type === 'kite') notes.push(pt.element ? ELEMENT_PATTERN[pt.element] : 'Its corners are not all in one element, so the ease is real but less obvious.');
+  if (pt.cross) {
+    const who = (w: 'A' | 'B') => pt.members.filter((m) => m.who === w).map((m) => lp(m.id, m.who));
+    notes.push(ctx.transit
+      ? 'This pattern exists only while the sky is in this position: it switches on for a while, then passes.'
+      : `It only exists between the two charts, so it switches on when you are together. ${ctx.nameA} brings ${listJoin(who('A'))}; ${ctx.nameB} brings ${listJoin(who('B'))}.`);
+  }
+  if (notes.length) sections.push({ label: 'Notes', text: notes.join(' ') });
+  return {
+    title: info.name, glyph: info.symbol,
+    subtitle: `${pt.members.length} ${pt.type === 'stellium' && pt.sign != null ? `planets in ${ls(pt.sign)}` : pt.type === 'stellium' ? `planets in the ${ord(pt.house!)} house` : 'points'}${pt.modality && (pt.type === 'tsquare' || pt.type === 'grandcross') ? ` · ${pt.modality.toLowerCase()}` : ''}${pt.element && (pt.type === 'grandtrine' || pt.type === 'kite') ? ` · ${pt.element.toLowerCase()}` : ''}${pt.cross ? ' · between charts' : ''}`,
+    sections,
+  };
+}
+
+export function explain(sel: Selection, ctx: Ctx): Explanation | null {
+  switch (sel.kind) {
+    case 'pattern': return explainPattern(sel.key, ctx);
+    case 'point': return explainPoint(sel, ctx);
+    case 'aspect': return explainAspect(sel.id, ctx);
+    case 'sign': return explainSign(sel.index, ctx);
+    case 'house': return explainHouse(sel.n, ctx);
+  }
+}

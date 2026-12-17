@@ -1,0 +1,919 @@
+import { useState } from 'react';
+import type { AspectId, BodyId, ChartInput, OrbMode, SavedChart, Settings, SettingsPreset } from '../astro/types';
+import { ASPECTS, LUMINARY_BONUS, ORB_SCALE, aspectDef, isAngle } from '../astro/aspects';
+import { ASPECT_INFO, POINTS } from '../data/meanings';
+import type { Explanation, Selection } from '../astro/interpret';
+import { allZones, searchPlaces, toUtc, type Place } from '../lib/geo';
+import { downloadJson, newId } from '../lib/storage';
+
+/* ---------- generic bits ---------- */
+
+export function Drawer({ side, open, onClose, title, children, footer }: { side: 'left' | 'right'; open: boolean; onClose: () => void; title: string; children: React.ReactNode; footer?: React.ReactNode }) {
+  return (
+    <>
+      <div className={`scrim ${open ? 'on' : ''}`} onClick={onClose} />
+      <aside className={`drawer ${side} ${open ? 'open' : ''}`} aria-hidden={!open}>
+        <header><h2>{title}</h2><button className="x" onClick={onClose} aria-label="Close">×</button></header>
+        <div className="drawer-body">{children}</div>
+        {footer}
+      </aside>
+    </>
+  );
+}
+
+export function Modal({ title, onClose, children, wide }: { title: string; onClose: () => void; children: React.ReactNode; wide?: boolean }) {
+  return (
+    <div className="modal-wrap" onClick={onClose}>
+      <div className={`modal ${wide ? 'wide' : ''}`} onClick={(e) => e.stopPropagation()} role="dialog" aria-label={title}>
+        <header><h2>{title}</h2><button className="x" onClick={onClose} aria-label="Close">×</button></header>
+        {children}
+      </div>
+    </div>
+  );
+}
+
+function Toggle({ label, on, onChange, glyph, disabled, title }: { label: string; on: boolean; onChange: (v: boolean) => void; glyph?: string; disabled?: boolean; title?: string }) {
+  return (
+    <button className={`tog ${on ? 'on' : ''}`} aria-pressed={on} disabled={disabled} title={title} onClick={() => onChange(!on)}>
+      {glyph && <span className="g tg">{glyph}</span>}{label}
+    </button>
+  );
+}
+
+function Seg<T extends string>({ value, options, onChange }: { value: T; options: [T, string][]; onChange: (v: T) => void }) {
+  return (
+    <div className="seg" role="radiogroup">
+      {options.map(([v, l]) => (
+        <button key={v} role="radio" aria-checked={value === v} className={value === v ? 'on' : ''} onClick={() => onChange(v)}>{l}</button>
+      ))}
+    </div>
+  );
+}
+
+/* ---------- Settings drawer ---------- */
+
+const PLANET_IDS: BodyId[] = ['Sun', 'Moon', 'Mercury', 'Venus', 'Mars', 'Jupiter', 'Saturn', 'Uranus', 'Neptune', 'Pluto'];
+const POINT_IDS: BodyId[] = ['NorthNode', 'SouthNode', 'Lilith', 'ASC', 'MC', 'DC', 'IC'];
+/** the classic groups: personal (Sun–Mars), social (Jupiter, Saturn: about 1 and 2.5 years a sign), outer (Uranus–Pluto: generational) */
+const GROUPS = [['Personal', ['Sun', 'Moon', 'Mercury', 'Venus', 'Mars']], ['Social', ['Jupiter', 'Saturn']], ['Outer', ['Uranus', 'Neptune', 'Pluto']]] as [string, BodyId[]][];
+
+/** A slider that snaps to a few named stops */
+function Stops<T extends string>({ value, options, onChange, disabled }: { value: T; options: [T, string][]; onChange: (v: T) => void; disabled?: boolean }) {
+  const i = Math.max(0, options.findIndex(([v]) => v === value));
+  return (
+    <div className={`stops ${disabled ? 'off' : ''}`}>
+      <input type="range" min={0} max={options.length - 1} step={1} value={i} disabled={disabled} aria-valuetext={options[i][1]} onChange={(e) => onChange(options[Number(e.target.value)][0])} />
+      <div className="stops-l">{options.map(([v, l], j) => <button key={v} className={j === i ? 'on' : ''} disabled={disabled} onClick={() => onChange(v)}>{l}</button>)}</div>
+    </div>
+  );
+}
+
+/** A settings group that folds away; closed until opened. The hint shows the current choice while it's closed. */
+function Sec({ title, hint, className, children }: { title: string; hint?: React.ReactNode; className?: string; children: React.ReactNode }) {
+  return (
+    <details className={`set ${className ?? ''}`}>
+      <summary><h3>{title}</h3>{hint && <span className="set-hint" title={typeof hint === 'string' ? hint : undefined}>{hint}</span>}<span className="chev" aria-hidden="true" /></summary>
+      <div className="set-body">{children}</div>
+    </details>
+  );
+}
+
+/** the four angles by their usual abbreviations, everything else by name */
+const ANGLE_SHORT: Partial<Record<BodyId, string>> = { ASC: 'AC', MC: 'MC', DC: 'DC', IC: 'IC' };
+const shortName = (id: BodyId) => ANGLE_SHORT[id] ?? POINTS[id].name;
+/** every point that can take aspects, in wheel order; and the personal ones */
+const ASPECTING: BodyId[] = ['Sun', 'Moon', 'Mercury', 'Venus', 'Mars', 'Jupiter', 'Saturn', 'Uranus', 'Neptune', 'Pluto', 'NorthNode', 'SouthNode', 'Lilith', 'ASC', 'MC', 'DC', 'IC'];
+const PERSONAL_PTS: BodyId[] = ['Sun', 'Moon', 'Mercury', 'Venus', 'Mars', 'ASC', 'MC', 'DC', 'IC'];
+
+export function SettingsPanel({ s, set }: { s: Settings; set: (p: Partial<Settings>) => void }) {
+  const setPlanet = (id: BodyId, v: boolean) => set({ planets: { ...s.planets, [id]: v } });
+  const setAsp = (id: AspectId, v: boolean) => set({ aspects: { ...s.aspects, [id]: v } });
+  const group = (ids: BodyId[], v: boolean) => set({ planets: { ...s.planets, ...Object.fromEntries(ids.map((i) => [i, v])) } });
+  const aGroup = (major: boolean, v: boolean) => set({ aspects: { ...s.aspects, ...Object.fromEntries(ASPECTS.filter((a) => a.major === major).map((a) => [a.id, v])) } });
+  const allOn = (ids: BodyId[]) => ids.every((i) => s.planets[i]);
+  const [tab, setTab] = useState<'basic' | 'aspects' | 'advanced'>('basic');
+  const aAllOn = (major: boolean) => ASPECTS.filter((a) => a.major === major).every((a) => s.aspects[a.id]);
+
+  return (
+    <>
+      <div className="set-tabs" role="tablist">
+        {(['basic', 'aspects', 'advanced'] as const).map((t) => <button key={t} role="tab" aria-selected={tab === t} className={tab === t ? 'on' : ''} onClick={() => setTab(t)}>{{ basic: 'Basic', aspects: 'Aspects', advanced: 'Advanced' }[t]}</button>)}
+      </div>
+      {tab === 'basic' && <>
+        <Sec title="Privacy mode" hint={s.privacy ? 'On' : 'Off'} className="privacy-set">
+          <Toggle label={s.privacy ? 'On' : 'Off'} on={s.privacy} onChange={(v) => set({ privacy: v })} />
+          <p className="note">Safe for screenshots and onlookers. Hides every degree, birth details in your chart lists, and orbs on single charts. Orbs stay visible in synastry and Sky now.</p>
+        </Sec>
+        <Sec title="Intensity visualizer" hint={{ none: 'None', weights: 'Weights', rarity: 'Rarity', both: 'Both' }[s.intensity]}>
+          <Seg value={s.intensity} onChange={(v) => set({ intensity: v })} options={[['none', 'None'], ['weights', 'Weights'], ['rarity', 'Rarity'], ['both', 'Both']]} />
+          <p className="note">{INTENSITY_NOTE[s.intensity]}</p>
+          <h4 className="sub">Weaker aspects</h4>
+          <Stops value={s.intensityCut} disabled={s.intensity === 'none'} onChange={(v) => set({ intensityCut: v })} options={[['all', 'Show all'], ['hideWeak', 'Hide weakest'], ['strongest', 'Only strongest']]} />
+          <p className="note">{s.intensity === 'none' ? 'Turn the visualizer on to rank aspects, then hide the weaker ones.' : { all: 'Every aspect is drawn; weaker ones are dimmed.', hideWeak: 'Hides the weakest third of the aspects, as ranked by the visualizer.', strongest: 'Keeps only the strongest quarter (at least three).' }[s.intensityCut]} An aspect you open always stays visible.</p>
+        </Sec>
+        <Sec title="Planets" hint={(() => { const on = GROUPS.filter(([, ids]) => allOn(ids)).map(([n]) => n); return on.length === 3 ? 'All' : on.length ? on.join(', ') : PLANET_IDS.some((id) => s.planets[id]) ? 'Custom' : 'None'; })()}>
+          <div className="togs">{GROUPS.map(([name, ids]) => <Toggle key={name} label={name} on={allOn(ids)} onChange={(v) => group(ids, v)} />)}</div>
+          <p className="note">Personal: Sun to Mars. Social: Jupiter and Saturn. Outer: Uranus, Neptune and Pluto, which stay in a sign for years and describe a generation.</p>
+        </Sec>
+        <Sec title="Nodes, Lilith & angles" hint={`${POINT_IDS.filter((i) => s.planets[i]).length} of ${POINT_IDS.length}`}>
+          <div className="set-h"><span className="note">Show</span><Toggle label="All" on={allOn(POINT_IDS)} onChange={(v) => group(POINT_IDS, v)} /></div>
+          <div className="togs">{POINT_IDS.map((id) => <Toggle key={id} glyph={isAngle(id) ? undefined : POINTS[id].glyph} label={POINTS[id].name} on={s.planets[id]} onChange={(v) => setPlanet(id, v)} />)}</div>
+          <p className="note">Nodes and Lilith use mean positions.</p>
+        </Sec>
+        <Sec title="Wheel extras" hint={[s.showDecans && 'Decans', s.showDegrees && !s.privacy && 'Degrees'].filter(Boolean).join(', ') || 'Minimal'}>
+          <div className="togs">
+            <Toggle label="Decans ring" on={s.showDecans} onChange={(v) => set({ showDecans: v })} />
+            <Toggle label={s.privacy ? 'Degree labels (privacy on)' : 'Degree labels'} on={s.showDegrees && !s.privacy} onChange={(v) => !s.privacy && set({ showDegrees: v })} />
+          </div>
+        </Sec>
+      </>}
+      {tab === 'aspects' && <>
+        {[true, false].map((major) => (
+          <Sec key={String(major)} title={major ? 'Major aspects' : 'Minor aspects'} hint={`${ASPECTS.filter((a) => a.major === major && s.aspects[a.id]).length} of ${ASPECTS.filter((a) => a.major === major).length}`}>
+            <div className="set-h"><span className="note">Show</span><Toggle label="All" on={aAllOn(major)} onChange={(v) => aGroup(major, v)} /></div>
+            <div className="togs">
+              {ASPECTS.filter((a) => a.major === major).map((a) => (
+                <button key={a.id} className={`tog ${s.aspects[a.id] ? 'on' : ''}`} aria-pressed={s.aspects[a.id]} onClick={() => setAsp(a.id, !s.aspects[a.id])}>
+                  <span className="swatch" style={{ background: a.color }} />{ASPECT_INFO[a.id].name}
+                </button>
+              ))}
+            </div>
+          </Sec>
+        ))}
+        <Sec title="Planets" hint={{ all: 'All', touches: 'Personal+', personal: 'Personal' }[s.aspectPlanets]}>
+        <Seg value={s.aspectPlanets} onChange={(v) => set({ aspectPlanets: v })} options={[['all', 'All'], ['touches', 'Personal+'], ['personal', 'Personal']]} />
+        <p className="note">{{ all: 'Every aspect.', touches: 'Personal+: aspects with at least one personal end: the Sun, Moon, Mercury, Venus, Mars or an angle. Drops contacts between slow planets alone (like Uranus–Neptune), which a whole generation shares.', personal: 'Personal: only aspects between personal points: the Sun, Moon, Mercury, Venus, Mars and the angles.' }[s.aspectPlanets]}</p>
+        {(() => {
+          // what's actually drawn: hidden points (Basic tab) have no aspects, and angles only with their switch on
+          const angleOn: Record<string, boolean> = { ASC: s.aspectsToAsc, MC: s.aspectsToMc, DC: s.aspectsToDc, IC: s.aspectsToIc };
+          const live = (id: BodyId) => !!s.planets[id] && (!isAngle(id) || angleOn[id]);
+          const hidden = ASPECTING.filter((id) => !s.planets[id] && id !== 'SouthNode' && (!isAngle(id) || angleOn[id]));
+          const personal = PERSONAL_PTS.filter(live);
+          return <>
+            {hidden.length > 0 && <p className="note warn-note">Hidden in Basic, so left out here too: {hidden.map(shortName).join(', ')}.</p>}
+            {s.aspectPlanets !== 'all' && (personal.length === 0
+              ? <p className="note warn-note">No personal points are shown, so this filter leaves nothing on the wheel. Show some in Basic, or pick All.</p>
+              : <p className="note">Personal points on the wheel now: {personal.map(shortName).join(', ')}.</p>)}
+          </>;
+        })()}
+      </Sec>
+      <Sec title="Angles" hint={([['AC', 'ASC', s.aspectsToAsc], ['MC', 'MC', s.aspectsToMc], ['DC', 'DC', s.aspectsToDc], ['IC', 'IC', s.aspectsToIc]] as const).filter(([, id, on]) => on && s.planets[id]).map(([n]) => n).join(', ') || 'None'}>
+        <div className="togs">
+          {([['ASC', 'AC', 'aspectsToAsc'], ['MC', 'MC', 'aspectsToMc'], ['DC', 'DC', 'aspectsToDc'], ['IC', 'IC', 'aspectsToIc']] as const).map(([id, n, key]) => (
+            <Toggle key={id} label={`Aspects to ${n}`} on={s[key] && !!s.planets[id]} disabled={!s.planets[id]} title={s.planets[id] ? undefined : `${n} is hidden in Basic → Nodes, Lilith & angles`} onChange={(v) => set({ [key]: v } as Partial<Settings>)} />
+          ))}
+        </div>
+        <p className="note">Draws aspects to each angle, and lets it join patterns. DC and IC mirror AC and MC, so they start off.</p>
+        {(['ASC', 'MC', 'DC', 'IC'] as const).some((id) => !s.planets[id]) && <p className="note warn-note">Greyed out: {(['ASC', 'MC', 'DC', 'IC'] as const).filter((id) => !s.planets[id]).map(shortName).join(', ')} {(['ASC', 'MC', 'DC', 'IC'] as const).filter((id) => !s.planets[id]).length === 1 ? 'is' : 'are'} hidden in Basic, so {(['ASC', 'MC', 'DC', 'IC'] as const).filter((id) => !s.planets[id]).length === 1 ? 'it has' : 'they have'} no aspects on the wheel, in the aspect overview or in patterns. The summary page always shows everything.</p>}
+      </Sec>
+      <Sec title="Orbs" hint={{ tight: 'Tight', standard: 'Standard', wide: 'Wide' }[s.orbMode]}>
+          <Seg value={s.orbMode} onChange={(v) => set({ orbMode: v })} options={[['tight', 'Tight'], ['standard', 'Standard'], ['wide', 'Wide']]} />
+          <OrbNote mode={s.orbMode} />
+        </Sec>
+        <Sec title="Synastry echoes" hint={`${{ show: 'Show', dim: 'Dim', hide: 'Hide' }[s.echoes]} · ${s.echoOrb}°`}>
+          <Seg value={s.echoes} onChange={(v) => set({ echoes: v })} options={[['show', 'Show'], ['dim', 'Dim'], ['hide', 'Hide']]} />
+          <div className="echo-gap"><span>Shared within</span><Seg value={String(s.echoOrb)} onChange={(v) => set({ echoOrb: Number(v) })} options={[['2', '2°'], ['3', '3°'], ['4', '4°'], ['5', '5°']]} /></div>
+          <p className="note">In synastry, a contact is an echo when the other person's planet sits within this many degrees of your own copy of it, so it just repeats an aspect one of you was born with. People born close together share their slow planets and make lots of these. Echoes never count towards the pair's patterns or repeated contacts.</p>
+        </Sec>
+      </>}
+      {tab === 'advanced' && <>
+        <Sec title="Decans" hint={s.decanSystem === 'chaldean' ? 'Chaldean' : 'Triplicity'}>
+          <Seg value={s.decanSystem} onChange={(v) => set({ decanSystem: v })} options={[['chaldean', 'Chaldean'], ['triplicity', 'Triplicity']]} />
+        </Sec>
+        <Sec title="House system" hint={{ placidus: 'Placidus', whole: 'Whole sign', equal: 'Equal', porphyry: 'Porphyry' }[s.houseSystem]}>
+          <Seg value={s.houseSystem} onChange={(v) => set({ houseSystem: v })} options={[['placidus', 'Placidus'], ['whole', 'Whole sign'], ['equal', 'Equal'], ['porphyry', 'Porphyry']]} />
+        </Sec>
+      </>}
+      <a className="privacy-drawer" href="/privacy.html" target="_blank" rel="noopener">Privacy</a>
+    </>
+  );
+}
+
+const INTENSITY_NOTE: Record<Settings['intensity'], string> = {
+  none: 'Every planet and aspect is drawn at the same strength.',
+  weights: 'Brightens what weighs most: the Sun, Moon and Ascendant, then Mercury, Venus, Mars and the Midheaven, and the tightest aspects. Slow outer planets and wide aspects fade back.',
+  rarity: 'Brightens what is rare: tight and out-of-sign aspects, and unusual placements, measured against births 1925–2025. Generational placements count for half. Rarity covers birth charts and synastry; Sky now, transits and composites use Weights.',
+  both: 'Blends the two evenly: half how much it weighs, half how rare it is. So a rare contact between personal planets shines brightest, and a common one between outer planets fades most. Sky now, transits and composites use Weights.',
+};
+
+/** Exactly what the orb setting does, with the real numbers for the chosen mode. */
+function OrbNote({ mode }: { mode: OrbMode }) {
+  const k = ORB_SCALE[mode];
+  const deg = (id: AspectId) => `${+(aspectDef(id).orb * k).toFixed(1)}°`;
+  const lead = { tight: 'Tight uses 60% of the standard orbs', standard: 'Standard uses the full orbs', wide: 'Wide uses 130% of the standard orbs' }[mode];
+  return (
+    <ul className="notes orb-note">
+      <li>An orb is how far from exact an aspect can be and still count. {lead}: conjunction and opposition {deg('conjunction')}, trine and square {deg('trine')}, sextile {deg('sextile')}, quincunx {deg('quincunx')}, other minor aspects {deg('quintile')}–{deg('semisextile')}.</li>
+      <li>Major aspects with the Sun or Moon get {+(LUMINARY_BONUS * k).toFixed(1)}° extra.</li>
+      <li>Transits use 40% of these, so only close hits show.</li>
+      <li>Patterns use their own, tighter orbs, scaled by this setting the same way.</li>
+    </ul>
+  );
+}
+
+/* ---------- User data drawer ---------- */
+
+export function UserPanel({ onNew, onSynastry, onComposite, onSaved, onExport, onImport, count }: { onNew: () => void; onSynastry: () => void; onComposite: () => void; onSaved: () => void; onExport: () => void; onImport: () => void; count: number }) {
+  return (
+    <div className="actions">
+      <button className="big-btn" onClick={onNew}><b>Natal chart</b><span>Enter a new birth chart</span></button>
+      <button className="big-btn" onClick={onSynastry} disabled={count < 2}><b>Synastry</b><span>{count < 2 ? 'Save two charts first' : 'Compare two saved charts'}</span></button>
+      <button className="big-btn" onClick={onComposite} disabled={count < 2}><b>Composite</b><span>{count < 2 ? 'Save two charts first' : 'One chart for the relationship itself'}</span></button>
+      <button className="big-btn" onClick={onSaved}><b>Saved charts</b><span>{count} saved</span></button>
+      <button className="big-btn" onClick={onExport} disabled={!count}><b>Export</b><span>{count ? 'Back up charts as a JSON file' : 'No saved charts yet'}</span></button>
+      <button className="big-btn" onClick={onImport}><b>Import</b><span>Load charts from an export</span></button>
+    </div>
+  );
+}
+
+/* ---------- New chart form ---------- */
+
+export function ChartForm({ onSave, onClose }: { onSave: (c: SavedChart) => void; onClose: () => void }) {
+  const [name, setName] = useState('');
+  const [date, setDate] = useState('');
+  const [time, setTime] = useState('12:00');
+  const [q, setQ] = useState('');
+  const [results, setResults] = useState<Place[] | null>(null);
+  const [place, setPlace] = useState<Place | null>(null);
+  const [manual, setManual] = useState(false);
+  const [lat, setLat] = useState(''); const [lon, setLon] = useState('');
+  const [tz, setTz] = useState(Intl.DateTimeFormat().resolvedOptions().timeZone);
+  const [err, setErr] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  const search = async () => {
+    if (!q.trim()) return;
+    setBusy(true); setErr('');
+    try { const r = await searchPlaces(q); setResults(r); if (!r.length) setErr('No places found. Try a nearby city, or enter coordinates.'); }
+    catch { setErr('Place search is unavailable here. Enter coordinates instead.'); setManual(true); }
+    setBusy(false);
+  };
+
+  const submit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const p: Place | null = manual ? { name: q || `${lat}, ${lon}`, lat: parseFloat(lat), lon: parseFloat(lon), tz } : place;
+    if (!name.trim()) return setErr('Give the chart a name.');
+    if (!date || !time) return setErr('Date and time are required.');
+    if (!p || Number.isNaN(p.lat) || Number.isNaN(p.lon)) return setErr('Choose a birth place, or enter coordinates.');
+    if (Math.abs(p.lat) > 90 || Math.abs(p.lon) > 180) return setErr('Coordinates are out of range.');
+    const utc = toUtc(date, time, p.tz);
+    if (!utc) return setErr('That time does not exist in that timezone (a DST gap?).');
+    onSave({ id: newId(), name: name.trim(), createdAt: new Date().toISOString(), input: { date, time, place: p.name, lat: p.lat, lon: p.lon, tz: p.tz, utc } });
+  };
+
+  return (
+    <Modal title="New natal chart" onClose={onClose}>
+      <form onSubmit={submit} className="form">
+        <label>Name<input value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Me" autoFocus /></label>
+        <div className="row2">
+          <label>Birth date<input type="date" value={date} onChange={(e) => setDate(e.target.value)} /></label>
+          <label>Local time<input type="time" value={time} onChange={(e) => setTime(e.target.value)} /></label>
+        </div>
+        {!manual ? (
+          <>
+            <label>Birth place
+              <div className="row-btn">
+                <input value={q} onChange={(e) => { setQ(e.target.value); setPlace(null); }} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); search(); } }} placeholder="City" />
+                <button type="button" onClick={search} disabled={busy}>{busy ? '…' : 'Search'}</button>
+              </div>
+            </label>
+            {place && <p className="picked">{place.name} · {place.lat.toFixed(2)}, {place.lon.toFixed(2)} · {place.tz}</p>}
+            {results && !place && (
+              <ul className="results">{results.map((r, i) => <li key={i}><button type="button" onClick={() => { setPlace(r); setResults(null); }}>{r.name}<small>{r.tz}</small></button></li>)}</ul>
+            )}
+            <button type="button" className="link" onClick={() => setManual(true)}>Enter coordinates manually</button>
+          </>
+        ) : (
+          <>
+            <label>Place label<input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Optional" /></label>
+            <div className="row2">
+              <label>Latitude (N +)<input inputMode="decimal" value={lat} onChange={(e) => setLat(e.target.value)} placeholder="-37.81" /></label>
+              <label>Longitude (E +)<input inputMode="decimal" value={lon} onChange={(e) => setLon(e.target.value)} placeholder="144.96" /></label>
+            </div>
+            <label>Timezone<select value={tz} onChange={(e) => setTz(e.target.value)}>{allZones().map((z) => <option key={z}>{z}</option>)}</select></label>
+            <button type="button" className="link" onClick={() => setManual(false)}>Search for a place instead</button>
+          </>
+        )}
+        {err && <p className="err">{err}</p>}
+        <button className="primary" type="submit">Save chart</button>
+      </form>
+    </Modal>
+  );
+}
+
+/* ---------- Saved charts ---------- */
+
+export function SavedList({ charts, activeId, privacy, onOpen, onDelete, onClose }: { charts: SavedChart[]; activeId?: string; privacy?: boolean; onOpen: (id: string) => void; onDelete: (id: string) => void; onClose: () => void }) {
+  const [confirm, setConfirm] = useState<string | null>(null);
+  return (
+    <Modal title="Saved charts" onClose={onClose}>
+      {!charts.length && <p className="note">No charts yet.</p>}
+      <ul className="saved">
+        {charts.map((c) => (
+          <li key={c.id} className={c.id === activeId ? 'active' : ''}>
+            <button className="open" onClick={() => onOpen(c.id)}><b>{c.name}</b>{!privacy && <small>{c.input.date} {c.input.time} · {c.input.place}</small>}</button>
+            {confirm === c.id ? (
+              <span className="confirm"><button onClick={() => { onDelete(c.id); setConfirm(null); }}>Delete</button><button onClick={() => setConfirm(null)}>Keep</button></span>
+            ) : <button className="del" onClick={() => setConfirm(c.id)} aria-label={`Delete ${c.name}`}>×</button>}
+          </li>
+        ))}
+      </ul>
+    </Modal>
+  );
+}
+
+/* ---------- Synastry picker ---------- */
+
+export function SynastryPicker({ charts, onGo, onClose, title = 'Synastry', goLabel = 'Draw synastry', labelA = 'Inner wheel (houses)', labelB = 'Outer wheel' }: { charts: SavedChart[]; onGo: (a: string, b: string) => void; onClose: () => void; title?: string; goLabel?: string; labelA?: string; labelB?: string }) {
+  const [a, setA] = useState(charts[0]?.id ?? '');
+  const [b, setB] = useState(charts[1]?.id ?? '');
+  return (
+    <Modal title={title} onClose={onClose}>
+      <div className="form">
+        <label>{labelA}<select value={a} onChange={(e) => setA(e.target.value)}>{charts.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></label>
+        <label>{labelB}<select value={b} onChange={(e) => setB(e.target.value)}>{charts.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></label>
+        {a === b && <p className="err">Pick two different charts.</p>}
+        <button className="primary" disabled={a === b} onClick={() => onGo(a, b)}>{goLabel}</button>
+      </div>
+    </Modal>
+  );
+}
+
+/* ---------- Export ---------- */
+
+export function ExportPanel({ charts, privacy, onClose }: { charts: SavedChart[]; privacy?: boolean; onClose: () => void }) {
+  const [pick, setPick] = useState<string>('all');
+  const [msg, setMsg] = useState('');
+  const data = pick === 'all' ? charts : charts.filter((c) => c.id === pick);
+  const json = JSON.stringify(data, null, 2);
+  return (
+    <Modal title="Export charts" onClose={onClose}>
+      <div className="form">
+        <label>Chart<select value={pick} onChange={(e) => setPick(e.target.value)}><option value="all">All charts ({charts.length})</option>{charts.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></label>
+        <div className="row-btn">
+          <button type="button" className="primary" onClick={() => downloadJson(pick === 'all' ? 'charts.json' : `${data[0]?.name ?? 'chart'}.json`, data)}>Download JSON</button>
+          <button type="button" onClick={async () => { try { await navigator.clipboard.writeText(json); setMsg('Copied.'); } catch { setMsg('Copy blocked: select the text below instead.'); } }}>Copy</button>
+        </div>
+        {privacy ? <p className="note">Preview hidden in privacy mode. Download and Copy still include full birth details.</p> : <textarea readOnly value={json} rows={6} />}
+        {msg && <p className="note">{msg}</p>}
+      </div>
+    </Modal>
+  );
+}
+
+/* ---------- Import ---------- */
+
+/** Accepts one chart or an array of charts, as written by Export. Ignores anything malformed. */
+function parseCharts(text: string): SavedChart[] {
+  const parsed = JSON.parse(text);
+  const ok = (c: any) => c && typeof c.name === 'string' && c.input && typeof c.input.utc === 'string' && !Number.isNaN(Date.parse(c.input.utc))
+    && Number.isFinite(c.input.lat) && Number.isFinite(c.input.lon);
+  return (Array.isArray(parsed) ? parsed : [parsed]).filter(ok).map((c: SavedChart) => ({ ...c, id: c.id || newId(), createdAt: c.createdAt || new Date().toISOString() }));
+}
+
+export function ImportPanel({ onImport, onClose }: { onImport: (c: SavedChart[]) => void; onClose: () => void }) {
+  const [text, setText] = useState('');
+  const [msg, setMsg] = useState('');
+  const run = (t: string) => {
+    try {
+      const list = parseCharts(t);
+      if (!list.length) return setMsg('No charts found in that. Use a file made with Export.');
+      onImport(list);
+      setMsg(`Imported ${list.length} chart${list.length === 1 ? '' : 's'}. Charts with the same ID were replaced.`);
+      setText('');
+    } catch { setMsg('That isn\'t a chart export (not valid JSON).'); }
+  };
+  return (
+    <Modal title="Import charts" onClose={onClose}>
+      <div className="form">
+        <label>From a file<input type="file" accept="application/json,.json" onChange={async (e) => { const f = e.target.files?.[0]; if (f) run(await f.text()); e.target.value = ''; }} /></label>
+        <label>Or paste exported JSON<textarea rows={5} value={text} onChange={(e) => setText(e.target.value)} placeholder='[{"name": "...", "input": {...}}]' /></label>
+        <button type="button" className="primary" disabled={!text.trim()} onClick={() => run(text)}>Import pasted charts</button>
+        {msg && <p className="note">{msg}</p>}
+      </div>
+    </Modal>
+  );
+}
+
+/* ---------- Info card ---------- */
+
+/** Render text containing ⟦kind:arg|label⟧ tokens as inline links. */
+/** The symbol in front of every link in the info text: planet, sign, aspect or pattern glyph, or a small house icon. */
+function LinkIcon({ kind, arg, extra, label }: { kind: string; arg: string; extra?: string; label: string }) {
+  let g: string | undefined;
+  if (kind === 'p') g = POINTS[arg.split(':')[0] as BodyId]?.glyph;
+  else if (kind === 's') g = SIGNS[Number(arg)]?.glyph;
+  else if (kind === 'a' && extra) g = ASPECT_INFO[extra as AspectId]?.glyph;
+  else if (kind === 'x') g = PATTERN_INFO[arg.split(':')[0] as keyof typeof PATTERN_INFO]?.symbol;
+  // a bare house number, as in "(5)", stays a bare number
+  else if (kind === 'h') return /^\d+$/.test(label) ? null : (
+    <svg className="li-house" viewBox="0 0 16 16" width="0.85em" height="0.85em" aria-hidden="true"><path d="M2.5 7.5 8 3l5.5 4.5V13a.5.5 0 0 1-.5.5H3a.5.5 0 0 1-.5-.5z" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round" /></svg>
+  );
+  if (!g) return null;
+  // the Ascendant and Midheaven have letters, not glyphs: a small badge, like on the wheel
+  if (/^[A-Z]+$/.test(g)) return <span className="li-t" aria-hidden="true">{g}</span>;
+  return <span className="li-g" aria-hidden="true">{g + '\uFE0E'}</span>;
+}
+
+function Rich({ text, onSelect }: { text: string; onSelect: (s: Selection) => void }) {
+  const parts: React.ReactNode[] = [];
+  const re = /⟦(\w):([^|⟧]+)\|([^⟧]+)⟧/g;
+  let last = 0, m: RegExpExecArray | null, k = 0;
+  while ((m = re.exec(text))) {
+    if (m.index > last) parts.push(text.slice(last, m.index));
+    const [, kind, rawArg, label] = m;
+    const [arg, extra] = rawArg.split('~'); // aspect links carry their type after ~
+    let sel: Selection | null = null;
+    if (kind === 'p') { const [id, who] = arg.split(':'); sel = { kind: 'point', id: id as BodyId, who: who === 'B' ? 'B' : 'A' }; }
+    else if (kind === 's') sel = { kind: 'sign', index: Number(arg) };
+    else if (kind === 'h') sel = { kind: 'house', n: Number(arg) };
+    else if (kind === 'a') sel = { kind: 'aspect', id: arg };
+    else if (kind === 'x') sel = { kind: 'pattern', key: arg };
+    if (kind === 'g') { parts.push(<span key={k++} className={`gl gl-${arg}`} aria-hidden="true">{label + '\uFE0E'}</span>); last = re.lastIndex; continue; }
+    parts.push(sel
+      ? <span key={k++} role="button" tabIndex={0} className={`ilink k-${kind}`} onClick={() => onSelect(sel!)} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onSelect(sel!); } }}><LinkIcon kind={kind} arg={arg} extra={extra} label={label} />{label}</span>
+      : label);
+    last = re.lastIndex;
+  }
+  if (last < text.length) parts.push(text.slice(last));
+  return <>{parts}</>;
+}
+
+export interface InfoNav { onBack: () => void; onForward: () => void; canBack: boolean; canForward: boolean }
+
+export function InfoCard({ ex, onClose, onSelect, nav }: { ex: Explanation; onClose: () => void; onSelect: (s: Selection) => void; nav?: InfoNav }) {
+  return (
+    <aside className="info" aria-live="polite">
+      <div className="info-top">
+        {nav && (
+          <div className="info-nav">
+            <button onClick={nav.onBack} disabled={!nav.canBack} aria-label="Back" title="Back (Alt+←)">
+              <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M10 3 5 8l5 5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" /></svg>
+            </button>
+            <button onClick={nav.onForward} disabled={!nav.canForward} aria-label="Forward" title="Forward (Alt+→)">
+              <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3l5 5-5 5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" /></svg>
+            </button>
+          </div>
+        )}
+        <button className="x" onClick={onClose} aria-label="Close">×</button>
+      </div>
+      <header>
+        <span className="g big-g">{/^\d+$/.test(ex.glyph) || /^[A-Z]+$/.test(ex.glyph) ? ex.glyph : ex.glyph + '\uFE0E'}</span>
+        <div><h2>{ex.title}</h2><p className="sub"><Rich text={ex.subtitle} onSelect={onSelect} /></p></div>
+      </header>
+      <div className="info-body">
+        {ex.sections.map((s, i) => (
+          <section key={i} className={`sec ${s.tone ?? 'sum'}`}>
+            <h3><Rich text={s.label} onSelect={onSelect} /></h3>
+            {s.text && <p><Rich text={s.text} onSelect={onSelect} /></p>}
+            {s.items && <ul className="items">{s.items.map((it, j) => <li key={j}><Rich text={it} onSelect={onSelect} /></li>)}</ul>}
+            {s.chips && <div className="chips">{s.chips.map((c) => <span key={c} className="chip">{c}</span>)}</div>}
+          </section>
+        ))}
+      </div>
+    </aside>
+  );
+}
+
+/* ---------- Chart summary / export ---------- */
+
+import { aspectProfile, type Summary } from '../lib/summary';
+import type { Pattern, Stack } from '../astro/patterns';
+import type { Ctx } from '../astro/interpret';
+import { PATTERN_INFO } from '../data/meanings';
+
+const BALANCE_TIP = 'Weighted gives the Sun, Moon and Ascendant 3 points and Mercury, Venus and Mars 2, because they say the most about personal temperament. Jupiter to Pluto get 1 point: they move slowly, so whole generations share their signs. Basic counts every placement as 1.';
+
+/** Patterns and (synastry) repeated contacts, as a clickable list */
+function PatternList({ patterns, stacks, names, onSelect }: { patterns: Pattern[]; stacks: Stack[]; names: Ctx | null; onSelect: (s: Selection) => void }) {
+  if (!patterns.length && !stacks.length) return null;
+  const who = (m: { id: BodyId; who: 'A' | 'B' }) =>
+    names?.transit ? (m.who === 'B' ? `transiting ${POINTS[m.id].name}` : POINTS[m.id].name)
+    : names?.B ? `${m.who === 'A' ? names.nameA : names.nameB}'s ${POINTS[m.id].name}` : POINTS[m.id].name;
+  return (
+    <>
+      {patterns.length > 0 && <h3>Patterns</h3>}
+      <ul className="pat-list">
+        {patterns.map((p) => (
+          <li key={p.key}><button onClick={() => onSelect({ kind: 'pattern', key: p.key })}>
+            <b>{PATTERN_INFO[p.type].name}</b> {p.members.map(who).join(', ')}{p.apex ? ` · ${p.type === 'kite' ? 'tail' : 'apex'} ${who(p.apex)}` : ''}
+          </button></li>
+        ))}
+      </ul>
+      {stacks.length > 0 && <><h3>Repeated contacts</h3>
+        <ul className="pat-list">{stacks.map((s) => (
+          <li key={s.target.who + s.target.id}><button onClick={() => onSelect({ kind: 'point', id: s.target.id, who: s.target.who })}>
+            <b>{who(s.target)}</b> is aspected {s.from.length} times: {s.from.map(who).join(', ')}
+          </button></li>
+        ))}</ul></>}
+    </>
+  );
+}
+import { SIGNS } from '../data/meanings';
+const EL_COL: Record<string, string> = { Fire: '#ff9e7a', Earth: '#c9d68f', Air: '#9fd3f0', Water: '#a7a8f5', Cardinal: '#ecebe4', Fixed: '#ecebe4', Mutable: '#ecebe4' };
+
+/** Element × modality matrix: each cell is exactly one sign, holding the planets in it. Totals on the edges. */
+function Balance({ s }: { s: Summary }) {
+  const els = ['Fire', 'Earth', 'Air', 'Water'] as const, mods = ['Cardinal', 'Fixed', 'Mutable'] as const;
+  const maxE = Math.max(1, ...els.map((e) => s.elementScore[e])), maxM = Math.max(1, ...mods.map((m) => s.modalityScore[m]));
+  const signFor = (e: string, m: string) => SIGNS.find((x) => x.element === e && x.modality === m)!;
+  return (
+    <table className="bal"><thead><tr><th />{mods.map((m) => <th key={m}>{m}<span className="bal-c"><b>{s.modalityScore[m]}</b><span className="bal-bar"><span style={{ width: `${(s.modalityScore[m] / maxM) * 100}%` }} /></span></span></th>)}</tr></thead>
+      <tbody>{els.map((e) => (
+        <tr key={e}>
+          <th style={{ color: EL_COL[e] }}>{e}<span className="bal-c"><b>{s.elementScore[e]}</b><span className="bal-bar"><span style={{ width: `${(s.elementScore[e] / maxE) * 100}%`, background: EL_COL[e] }} /></span></span></th>
+          {mods.map((m) => {
+            const ids = s.elements[e].filter((id) => s.modalities[m].includes(id)), sg = signFor(e, m);
+            return <td key={m} className={ids.length ? 'full' : ''} title={sg.name}><span className="bal-sign g" style={{ color: EL_COL[e] }}>{sg.glyph + '\uFE0E'}</span><span className="bal-pts">{ids.map((id) => <span key={id} className={id === 'ASC' || id === 'MC' ? 'txt' : 'g'} title={POINTS[id].name}>{id === 'ASC' || id === 'MC' ? POINTS[id].glyph : POINTS[id].glyph + '\uFE0E'}</span>)}</span></td>;
+          })}
+        </tr>
+      ))}</tbody>
+    </table>
+  );
+}
+
+export function Bars({ data }: { data: Record<string, BodyId[]> }) {
+  const max = Math.max(1, ...Object.values(data).map((v) => v.length));
+  return (
+    <div className="bars">
+      {Object.entries(data).map(([k, v]) => (
+        <div key={k} className="bar-row">
+          <span className="bar-l">{k}</span>
+          <span className="bar-t"><span style={{ width: `${(v.length / max) * 100}%`, background: EL_COL[k] }} /></span>
+          <span className="bar-n">{v.length}</span>
+          <span className="bar-g g">{v.map((id) => POINTS[id].glyph).join(' ')}</span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+export function SummaryModal({ title, summary, markdown, prompt, grid, privacy, birth, noHouses, patterns, stacks, names, balance, onBalance, filtered, onFiltered, onSelect, onClose }: {
+  title: string; summary?: Summary; markdown: string; prompt: string;
+  grid: GridProps; privacy?: boolean; birth?: ChartInput; noHouses?: boolean; onSelect: (s: Selection) => void; onClose: () => void;
+  patterns: Pattern[]; stacks: Stack[]; names: Ctx | null; balance: 'weighted' | 'basic'; onBalance: (b: 'weighted' | 'basic') => void;
+  filtered: boolean; onFiltered: (v: boolean) => void;
+}) {
+  const [msg, setMsg] = useState('');
+  const [revealed, setRevealed] = useState(false);
+  const pos = (p: string) => (privacy ? p.replace(/^.*′ /, '') : p);
+  const copy = async (t: string, what: string) => { try { await navigator.clipboard.writeText(t); setMsg(`${what} copied. Paste it into any chatbot.`); } catch { setMsg('Copy blocked here. Use Download instead.'); } };
+  const fileName = title.replace(/[^\w\- ]+/g, '').trim() || 'chart';
+  return (
+    <Modal title={title} onClose={onClose} wide>
+      <div className="summary">
+        <h3 className="sum-sec">Export</h3>
+        <div className="row-btn left small-btns">
+          <button onClick={() => copy(prompt + markdown, 'Prompt and summary')}>Copy prompt for chatbot</button>
+          <button onClick={() => copy(markdown, 'Summary')}>Copy summary</button>
+          <button onClick={() => { downloadJsonText(`${fileName}.md`, markdown); }}>Download .md</button>
+        </div>
+        <div className="sum-filter">
+          <span>Export only filtered aspects:</span>
+          <Seg value={filtered ? 'on' : 'off'} onChange={(v) => onFiltered(v === 'on')} options={[['on', 'On'], ['off', 'Off']]} />
+        </div>
+        <p className="note sum-filter-note">{filtered ? 'Copies and downloads follow your aspect filters: Planets, hidden echoes and hidden weaker aspects. The summary below always shows everything.' : 'Copies and downloads list every aspect.'}</p>
+        <hr className="sum-rule" />
+        {msg && <p className="note">{msg}</p>}
+        {birth && (
+          <div className="birth">
+            <h3>Birth details</h3>
+            {revealed ? (
+              <dl className="birth-dl">
+                <dt>Date</dt><dd>{birth.date}</dd>
+                <dt>Time</dt><dd>{birth.time} ({birth.tz})</dd>
+                <dt>Place</dt><dd>{birth.place}</dd>
+                <dt>Coordinates</dt><dd>{birth.lat.toFixed(3)}, {birth.lon.toFixed(3)}</dd>
+              </dl>
+            ) : null}
+            <button type="button" className="reveal" onClick={() => setRevealed((v) => !v)}>{revealed ? 'Hide' : 'Click to reveal'}</button>
+          </div>
+        )}
+        {summary && (
+          <>
+            <div className="h3-row"><h3>Balance</h3>
+              <div title={BALANCE_TIP}><Seg value={balance} onChange={onBalance} options={[['weighted', 'Weighted'], ['basic', 'Basic']]} /></div>
+            </div>
+            <Balance s={summary} />
+            <p className="note" title={BALANCE_TIP}>{balance === 'weighted' ? 'Weighted: Sun, Moon and Ascendant count 3; Mercury, Venus and Mars 2; Jupiter to Pluto 1.' : 'Basic: every placement counts 1.'}</p>
+            {summary.balanceNotes.length > 0 && <ul className="notes">{summary.balanceNotes.map((n) => <li key={n}>{n}</li>)}</ul>}
+            <h3>Placements</h3>
+            <table className="tbl"><tbody>
+              {summary.placements.map((p) => (
+                <tr key={p.id} onClick={() => onSelect({ kind: 'point', id: p.id, who: 'A' })}>
+                  <td className="g">{POINTS[p.id].glyph}</td><td>{p.name}</td><td>{pos(p.pos)}{p.retro ? ' ℞' : ''}</td>{!noHouses && <td>{p.id === 'ASC' ? '' : `H${p.house}`}</td>}
+                </tr>
+              ))}
+            </tbody></table>
+            <h3>Aspects</h3>
+            {(() => { const prof = aspectProfile(grid.profile ?? grid.aspects); return prof.notes.length > 0 && <ul className="notes">{prof.notes.map((n) => <li key={n}>{n}</li>)}</ul>; })()}
+            <AspectGrid {...grid} hideOrbs={privacy} onSelect={onSelect} />
+            {!noHouses && <>
+            <PatternList patterns={patterns} stacks={stacks} names={names} onSelect={onSelect} />
+            <h3>Rulership</h3>
+            <p className="note">Chart ruler: <b>{summary.chartRuler}</b></p>
+            <ul className="rul">{summary.rulers.map((r) => <li key={r.house} onClick={() => onSelect({ kind: 'house', n: r.house })}><b>{r.house}</b> {r.cuspSign} → {r.ruler} in {r.rulerSign}, H{r.rulerHouse}</li>)}</ul>
+            </>}
+          </>
+        )}
+        {!summary && <><h3>Cross-aspects</h3><AspectGrid {...grid} onSelect={onSelect} /><PatternList patterns={patterns} stacks={stacks} names={names} onSelect={onSelect} /></>}
+      </div>
+    </Modal>
+  );
+}
+
+function downloadJsonText(name: string, text: string) {
+  try {
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([text], { type: 'text/markdown' })); a.download = name; a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+  } catch { /* sandboxed */ }
+}
+
+/* ---------- Aspect grid (aspectarian) ---------- */
+
+import type { Aspect } from '../astro/types';
+import { aspectDef as aDef, ASPECTS as ASP_LIST } from '../astro/aspects';
+import { oneIn, rarityLevel, type Odds } from '../lib/rarity';
+
+export interface GridProps {
+  rows: BodyId[];
+  cols: BodyId[];
+  /** natal: one list on the diagonal, upper triangle. comparison: rows = inner chart, cols = outer chart */
+  triangular: boolean;
+  aspects: Aspect[];
+  /** the full list behind the aspect-balance notes, when aspects is filtered */
+  profile?: Aspect[];
+  rowLabel?: string; colLabel?: string;
+}
+
+const PT_COL: Partial<Record<BodyId, string>> = { ASC: '#f2a7bd', MC: '#f2a7bd', DC: '#f2a7bd', IC: '#f2a7bd' };
+const ptGlyph = (id: BodyId) => (isAngle(id) ? POINTS[id].glyph : POINTS[id].glyph + '\uFE0E');
+
+export function AspectGrid({ rows, cols, triangular, aspects, rowLabel, colLabel, hideOrbs, onSelect }: GridProps & { hideOrbs?: boolean; onSelect: (s: Selection) => void }) {
+  const find = (r: BodyId, c: BodyId) =>
+    aspects.find((a) => (triangular ? (a.a === r && a.b === c) || (a.a === c && a.b === r) : a.a === r && a.b === c));
+  const used = new Set<AspectId>(aspects.map((a) => a.type));
+  const cell = (r: BodyId, c: BodyId) => {
+    const a = find(r, c);
+    if (!a) return <span className="ag-dot">·</span>;
+    const d = aDef(a.type), info = ASPECT_INFO[a.type];
+    return (
+      <button className={`ag-asp g ${a.echo ? 'echo' : ''}`} style={{ color: d.color }} title={`${POINTS[a.a].name} ${info.name.toLowerCase()} ${POINTS[a.b].name}${hideOrbs ? '' : ` · ${a.orb.toFixed(1)}°`}${a.echo ? ' · echo' : ''}`}
+        aria-label={`${POINTS[a.a].name} ${info.name} ${POINTS[a.b].name}`} onClick={() => onSelect({ kind: 'aspect', id: a.id })}>
+        {info.glyph + '\uFE0E'}
+      </button>
+    );
+  };
+  const head = (id: BodyId, who: 'A' | 'B') => (
+    <button className={`ag-pt ${isAngle(id) ? 'txt' : 'g'}`} style={{ color: PT_COL[id] ?? 'var(--ink)' }} title={POINTS[id].name} onClick={() => onSelect({ kind: 'point', id, who })}>{ptGlyph(id)}</button>
+  );
+  return (
+    <div className="ag">
+      <div className="ag-scroll">
+        {triangular ? (
+          <table className="ag-t"><tbody>
+            {rows.map((r, i) => (
+              <tr key={r}>
+                {rows.map((c, j) => <td key={c}>{j < i ? null : j === i ? head(r, 'A') : cell(r, c)}</td>)}
+              </tr>
+            ))}
+          </tbody></table>
+        ) : (
+          <table className="ag-t"><tbody>
+            <tr><td className="ag-corner">{rowLabel && colLabel ? <small>{rowLabel} ↓ · {colLabel} →</small> : null}</td>{cols.map((c) => <td key={c}>{head(c, 'B')}</td>)}</tr>
+            {rows.map((r) => <tr key={r}><td>{head(r, 'A')}</td>{cols.map((c) => <td key={c}>{cell(r, c)}</td>)}</tr>)}
+          </tbody></table>
+        )}
+      </div>
+      <div className="ag-legend">
+        {ASP_LIST.filter((d) => used.has(d.id)).map((d) => (
+          <span key={d.id}><span className="g" style={{ color: d.color }}>{ASPECT_INFO[d.id].glyph + '\uFE0E'}</span> {ASPECT_INFO[d.id].name}</span>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/* ---------- Aspect patterns popup ---------- */
+
+const firstSentence = (t: string) => t.split(/(?<=\.)\s/)[0];
+
+/** Every multi-planet pattern in the chart, each with its members and a one-line summary. Click one to see it on the wheel. */
+export function PatternsModal({ patterns, stacks, names, selected, onSelect, onClose }: { patterns: Pattern[]; stacks: Stack[]; names: Ctx | null; selected?: string; onSelect: (s: Selection) => void; onClose: () => void }) {
+  const owner = (m: { who: 'A' | 'B' }) => (names?.transit ? (m.who === 'B' ? 'transiting ' : '') : names?.B ? `${m.who === 'A' ? names.nameA : names.nameB}'s ` : '');
+  const chip = (m: { id: BodyId; who: 'A' | 'B'; lon: number }) => (
+    <span key={m.who + m.id} className="pm">
+      {!/^[A-Z]+$/.test(POINTS[m.id].glyph) && <span className="gl gl-p">{POINTS[m.id].glyph + '\uFE0E'}</span>}{owner(m)}{POINTS[m.id].name}
+      <span className="gl gl-s">{SIGNS[Math.floor((((m.lon % 360) + 360) % 360) / 30)].glyph + '\uFE0E'}</span>
+    </span>
+  );
+  const extra = (p: Pattern) => {
+    const bits: string[] = [];
+    if (p.modality && p.type !== 'stellium') bits.push(p.modality.toLowerCase());
+    if (p.element && p.type !== 'stellium') bits.push(p.element.toLowerCase());
+    if (p.type === 'stellium' && p.sign != null) bits.push(`in ${SIGNS[p.sign].name}`);
+    else if (p.type === 'stellium' && p.house) bits.push(`in the ${p.house}${['th', 'st', 'nd', 'rd'][p.house % 10 > 3 || (p.house > 10 && p.house < 14) ? 0 : p.house % 10]} house`);
+    if (p.cross) bits.push('between the charts');
+    return bits.join(' · ');
+  };
+  return (
+    <Modal title="Aspect patterns" onClose={onClose}>
+      <p className="note pm-intro">Shapes made by three or more planets aspecting each other. They act as one unit, so they outweigh any single aspect inside them. Pick one to see it on the wheel.</p>
+      <ul className="pm-list">
+        {patterns.map((p) => {
+          const info = PATTERN_INFO[p.type];
+          return (
+            <li key={p.key}>
+              <button className={selected === p.key ? 'on' : ''} onClick={() => onSelect({ kind: 'pattern', key: p.key })}>
+                <span className="pm-sym g">{info.symbol + '\uFE0E'}</span>
+                <span className="pm-body">
+                  <span className="pm-head"><b>{info.name}</b>{extra(p) && <span className="pm-tag">{extra(p)}</span>}</span>
+                  <span className="pm-sum">{firstSentence(info.description)}{p.apex && info.focal ? ` Focus: ${owner(p.apex)}${POINTS[p.apex.id].name}, ${info.focal}.` : ''}</span>
+                  <span className="pm-members">{p.members.map(chip)}</span>
+                </span>
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+      {stacks.length > 0 && <>
+        <h3 className="pm-h">Repeated contacts</h3>
+        <ul className="pm-list">{stacks.map((s) => (
+          <li key={s.target.who + s.target.id}>
+            <button onClick={() => onSelect({ kind: 'point', id: s.target.id, who: s.target.who })}>
+              <span className="pm-sym g">{POINTS[s.target.id].glyph + '\uFE0E'}</span>
+              <span className="pm-body">
+                <span className="pm-head"><b>{owner(s.target)}{POINTS[s.target.id].name}</b><span className="pm-tag">{s.from.length} contacts</span></span>
+                <span className="pm-sum">The other chart keeps touching this point, so it becomes a main thread of the relationship.</span>
+                <span className="pm-members">{s.from.map(chip)}</span>
+              </span>
+            </button>
+          </li>
+        ))}</ul>
+      </>}
+    </Modal>
+  );
+}
+
+/* ---------- The aspects currently drawn on the wheel ---------- */
+
+
+// remembered while the app is open
+let aspView: { group: 'type' | 'none'; sort: 'orb' | 'rarity' | 'weight' } = { group: 'type', sort: 'orb' };
+
+/** Every aspect on the wheel right now, grouped by type or not, tightest or rarest first; click one to open it. */
+export function AspectsModal({ aspects, total, filters, nameA, nameB, whoA, whoB, hideOrbs, odds, weight, onSelect, onClose }: {
+  aspects: Aspect[]; total: number; filters: string[]; nameA?: string; nameB?: string; hideOrbs?: boolean;
+  /** whose end each side is, e.g. "Alex's" and "Sam's" (or "transiting"); two-chart views only */
+  whoA?: string; whoB?: string;
+  /** rarity of each aspect; missing where rarity doesn't apply (transits, composites, the sky) */
+  odds?: (a: Aspect) => Odds | null;
+  /** how much each aspect weighs (0..1): personal points and tight orbs most */
+  weight?: (a: Aspect) => number;
+  onSelect: (s: Selection) => void; onClose: () => void;
+}) {
+  const [view, setView] = useState(aspView);
+  const change = (v: Partial<typeof view>) => { aspView = { ...view, ...v }; setView(aspView); };
+  const sort = view.sort === 'rarity' && !odds ? 'orb' : view.sort === 'weight' && !weight ? 'orb' : view.sort;
+  const oddsOf = new Map(aspects.map((a) => [a.id, odds?.(a) ?? null]));
+  const pOf = (a: Aspect) => oddsOf.get(a.id)?.p ?? 2; // no figure: last
+  const wOf = new Map(aspects.map((a) => [a.id, weight?.(a) ?? 0]));
+  const order = (list: Aspect[]) => [...list].sort((x, y) => (sort === 'rarity' ? pOf(x) - pOf(y) : sort === 'weight' ? wOf.get(y.id)! - wOf.get(x.id)! : 0) || x.orb - y.orb);
+  const groups = view.group === 'type'
+    ? ASP_LIST.map((d) => ({ d, list: order(aspects.filter((a) => a.type === d.id)) })).filter((g) => g.list.length)
+    : [{ d: null, list: order(aspects) }];
+  const counts = ASP_LIST.map((d) => ({ d, n: aspects.filter((a) => a.type === d.id).length })).filter((c) => c.n);
+  const tight = aspects.filter((a) => a.orb < 1).length, echoes = aspects.filter((a) => a.echo).length;
+  const glyph = (id: AspectId) => <span className="g" style={{ color: aDef(id).color }}>{ASPECT_INFO[id].glyph + '\uFE0E'}</span>;
+  return (
+    <Modal title={`${aspects.length} aspect${aspects.length === 1 ? '' : 's'} on the wheel`} onClose={onClose}>
+      <div className="asp-sum">
+        <div className="as-ctl">
+          <div className="sum-filter"><span>Group by:</span><Seg value={view.group} onChange={(v) => change({ group: v })} options={[['type', 'Aspect type'], ['none', 'None']]} /></div>
+          <div className="sum-filter"><span>Sort by:</span><Seg value={sort} onChange={(v) => change({ sort: v })} options={[['orb', 'Orb tightness'] as ['orb', string], ...(weight ? [['weight', 'Weight'] as ['weight', string]] : []), ...(odds ? [['rarity', 'Rarity'] as ['rarity', string]] : [])]} /></div>
+        </div>
+        {!odds && <p className="note">Rarity covers birth charts and synastry only.</p>}
+        <p className="note">
+          {nameB ? <><span className="as-a">{nameA}</span> × <span className="as-b">{nameB}</span>. </> : null}
+          {aspects.length < total ? `${total - aspects.length} of ${total} hidden by ${filters.join(', ')}.` : 'Nothing hidden.'}
+          {tight ? ` ${tight} within 1°.` : ''}{echoes ? ` ${echoes} echo${echoes === 1 ? '' : 'es'}.` : ''}
+        </p>
+        <div className="as-counts">
+          {counts.map(({ d, n }) => <span key={d.id}>{glyph(d.id)}{n} {ASPECT_INFO[d.id].name.toLowerCase()}{n === 1 ? '' : ASPECT_INFO[d.id].name.endsWith('x') ? 'es' : 's'}</span>)}
+        </div>
+        {groups.map(({ d, list }) => (
+          <section key={d?.id ?? 'all'}>
+            {d && <h4 className="as-h">{glyph(d.id)}{ASPECT_INFO[d.id].name}<span className="n">{list.length}</span></h4>}
+            {!d && <div className="as-gap" />}
+            {list.map((a) => {
+              const o = oddsOf.get(a.id);
+              return (
+                <button key={a.id} className={`as-row ${a.echo ? 'echo' : ''}`} onClick={() => onSelect({ kind: 'aspect', id: a.id })}>
+                  {!d && glyph(a.type)}
+                  <span className="as-t"><span className="as-a">{whoA && <span className="as-who">{whoA} </span>}{shortName(a.a)}</span> {ASPECT_INFO[a.type].name.toLowerCase()} <span className={nameB ? 'as-b' : 'as-a'}>{whoB && <span className="as-who">{whoB} </span>}{shortName(a.b)}</span>{a.echo ? <span className="as-e"> · echo</span> : null}</span>
+                  {sort === 'weight' && <span className="as-w" title={`Weight ${Math.round(wOf.get(a.id)! * 100)} of 100: personal points and tight orbs weigh most`}><span style={{ width: `${Math.round(wOf.get(a.id)! * 100)}%` }} /></span>}
+                  {odds && <span className={`as-r ${o && rarityLevel(o, 'aspect') > 0.5 ? 'rare' : ''}`} title={o ? `${o.what}${o.generational ? '. Shared by everyone born around then.' : ''}` : undefined}>{o ? oneIn(o.p).replace(/^about /, '') + (o.generational ? ' · gen.' : '') : '–'}</span>}
+                  {!hideOrbs && <span className="as-o">{a.orb.toFixed(1)}°</span>}
+                </button>
+              );
+            })}
+          </section>
+        ))}
+        {!aspects.length && <p className="note">No aspects are drawn. Check the Aspects settings.</p>}
+      </div>
+    </Modal>
+  );
+}
+
+/* ---------- Settings presets ---------- */
+
+/**
+ * The dock at the foot of the Settings drawer: a bar that opens upwards into a list of named presets.
+ * Save the current settings under a name, load, export or delete one, or import presets from a file.
+ */
+export function PresetsDock({ presets, current, onSave, onLoad, onDelete, onImport }: {
+  presets: SettingsPreset[]; current: Partial<Settings>;
+  onSave: (name: string, replace?: SettingsPreset) => void; onLoad: (p: SettingsPreset) => void; onDelete: (p: SettingsPreset) => void;
+  onImport: (list: { name: string; settings: Partial<Settings> }[]) => number;
+}) {
+  const [open, setOpen] = useState(false);
+  const [name, setName] = useState('');
+  const [msg, setMsg] = useState('');
+  const [confirmDel, setConfirmDel] = useState<string | null>(null);
+  const same = (p: SettingsPreset) => JSON.stringify(sorted(p.settings)) === JSON.stringify(sorted(current));
+  const active = presets.find(same);
+  const clash = presets.find((p) => p.name.trim().toLowerCase() === name.trim().toLowerCase());
+  const save = () => {
+    const n = name.trim(); if (!n) return;
+    onSave(n, clash); setMsg(clash ? `Updated "${clash.name}".` : `Saved "${n}".`); setName('');
+  };
+  const file = (list: SettingsPreset[]) => ({ amphora: 'presets', version: 1, presets: list.map(({ name, settings }) => ({ name, settings })) });
+  const slug = (n: string) => n.replace(/[^\w\- ]+/g, '').trim() || 'preset';
+  const importText = (t: string) => {
+    try {
+      const n = onImport(parsePresets(t));
+      setMsg(n ? `Imported ${n} preset${n === 1 ? '' : 's'}. Presets with the same name were replaced.` : 'No presets found in that file.');
+    } catch { setMsg('That file isn\u2019t a preset export.'); }
+  };
+  return (
+    <div className={`presets ${open ? 'open' : ''}`}>
+      {open && (
+        <div className="presets-body">
+          <div className="presets-save">
+            <input value={name} maxLength={60} placeholder="Name these settings" aria-label="Preset name" onChange={(e) => { setName(e.target.value); setMsg(''); }} onKeyDown={(e) => e.key === 'Enter' && save()} />
+            <button className="primary" disabled={!name.trim()} onClick={save}>{clash ? 'Update' : 'Save'}</button>
+          </div>
+          {msg && <p className="note">{msg}</p>}
+          {presets.length ? (
+            <ul className="presets-list">
+              {presets.map((p) => (
+                <li key={p.id} className={active?.id === p.id ? 'on' : ''}>
+                  <button className="pl-name" onClick={() => { onLoad(p); setMsg(`Loaded "${p.name}".`); }} title="Load these settings">{p.name}{active?.id === p.id && <span className="pl-cur">in use</span>}</button>
+                  {confirmDel === p.id ? (
+                    <>
+                      <button className="pl-act danger" onClick={() => { onDelete(p); setConfirmDel(null); setMsg(`Deleted "${p.name}".`); }}>Delete</button>
+                      <button className="pl-act" onClick={() => setConfirmDel(null)}>Keep</button>
+                    </>
+                  ) : (
+                    <>
+                      <button className="pl-act" aria-label={`Export ${p.name}`} title="Export" onClick={() => downloadJson(`${slug(p.name)}.amphora-preset.json`, file([p]))}>↓</button>
+                      <button className="pl-act" aria-label={`Delete ${p.name}`} title="Delete" onClick={() => setConfirmDel(p.id)}>×</button>
+                    </>
+                  )}
+                </li>
+              ))}
+            </ul>
+          ) : <p className="note">No presets yet. Set things up the way you like, then name and save them here.</p>}
+          <div className="presets-io">
+            <label className="pl-file">Import<input type="file" accept="application/json,.json" onChange={async (e) => { const f = e.target.files?.[0]; if (f) importText(await f.text()); e.target.value = ''; }} /></label>
+            <button disabled={!presets.length} onClick={() => downloadJson('amphora-presets.json', file(presets))}>Export all</button>
+          </div>
+          <p className="note">Presets keep every setting except Privacy mode, and they're saved to your account.</p>
+        </div>
+      )}
+      <button className="presets-bar" aria-expanded={open} onClick={() => { setOpen((v) => !v); setMsg(''); setConfirmDel(null); }}>
+        <span>Presets</span>
+        <span className="pb-hint">{active ? active.name : presets.length ? `${presets.length} saved` : ''}</span>
+        <span className="chev" aria-hidden="true" />
+      </button>
+    </div>
+  );
+}
+
+/** stable key order, so two settings objects can be compared as text */
+function sorted(v: unknown): unknown {
+  if (Array.isArray(v)) return v.map(sorted);
+  if (v && typeof v === 'object') return Object.fromEntries(Object.keys(v).sort().map((k) => [k, sorted((v as Record<string, unknown>)[k])]));
+  return v;
+}
+
+/** Accepts an export file ({presets:[...]}), one preset, or a bare array. */
+function parsePresets(t: string): { name: string; settings: Partial<Settings> }[] {
+  const j = JSON.parse(t);
+  const raw: unknown[] = Array.isArray(j) ? j : Array.isArray(j?.presets) ? j.presets : [j];
+  return raw.filter((x): x is { name: string; settings: Partial<Settings> } => !!x && typeof x === 'object'
+    && typeof (x as { name?: unknown }).name === 'string' && !!(x as { name: string }).name.trim()
+    && !!(x as { settings?: unknown }).settings && typeof (x as { settings: unknown }).settings === 'object')
+    .map((x) => ({ name: x.name.trim().slice(0, 60), settings: x.settings }));
+}
