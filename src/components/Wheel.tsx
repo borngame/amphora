@@ -452,10 +452,15 @@ export default function Wheel({ A, B, pointsA, pointsB, aspects, settings, sel, 
       const f = focusAspect(a);
       const selected = sel?.kind === 'aspect' && sel.id === a.id;
       const v = intensity ? intensity.aspect(a) : null;
-      const op = anyFocus ? (f ? 1 : 0.12) : v !== null ? 0.1 + 0.9 * v : a.orb < 2 ? 1 : 0.75;
+      // minor aspects stay quiet: never bold, never full strength, unless selected. Their orbs are small, so a
+      // "tight" test (absolute or relative to the orb) would otherwise make nearly every one of them loud
+      const minor = !def.major;
+      const op = anyFocus ? (f ? (minor && !selected ? 0.8 : 1) : 0.12)
+        : v !== null ? (minor ? 0.1 + 0.45 * v : 0.1 + 0.9 * v)
+        : minor ? 0.55 : a.orb < 2 ? 1 : 0.75;
       // synastry echoes recede unless you're looking at them directly
       const echoDim = a.echo && settings.echoes === 'dim' && !selected ? 0.28 : 1;
-      const sw = selected ? 3.4 : v !== null && !anyFocus ? (a.type === 'conjunction' ? 2 : 0.6) + 2.1 * v : a.type === 'conjunction' ? 3 : a.orb < 2 ? 1.7 : 1.05;
+      const sw = selected ? 3.4 : minor ? (v !== null && !anyFocus ? 0.6 + 0.4 * v : 0.9) : v !== null && !anyFocus ? (a.type === 'conjunction' ? 2 : 0.6) + 2.1 * v : a.type === 'conjunction' ? 3 : a.orb < 2 ? 1.7 : 1.05;
       drawn.push({ a, color: def.color, dash: def.dash, sw, op: op * echoDim, f, inert: ownOnly && !f, selected, x1, y1, x2, y2, path: conjPaths.get(a.id) });
     }
 
@@ -490,7 +495,8 @@ export default function Wheel({ A, B, pointsA, pointsB, aspects, settings, sel, 
       const n = g.length, bx1 = sx1 / n, by1 = sy1 / n, bx2 = sx2 / n, by2 = sy2 / n;
       const oneType = g.every((d) => d.a.type === ref.a.type);
       const color = oneType ? ref.color : '#d9dde2';
-      const sw = Math.max(...g.map((d) => d.sw)) + 0.4, op = Math.max(...g.map((d) => d.op));
+      // a bundle of minor aspects only stays as quiet as its lines
+      const sw = Math.max(...g.map((d) => d.sw)) + (g.every((d) => !aspectDef(d.a.type).major) ? 0.2 : 0.4), op = Math.max(...g.map((d) => d.op));
       const inert = ref.inert, ids = g.map((d) => d.a.id);
       lines.push(
         <g key={'bundle:' + ids.join(',')} className={`hit asp bundle ${inert ? 'inert' : ''}`}
