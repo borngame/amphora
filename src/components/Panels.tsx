@@ -96,6 +96,21 @@ const AXES = [
 /** what "Count aspects to" switches: the three axes, and Lilith */
 const COUNT_TO = [...AXES, { key: 'aspectsToLilith', name: 'Black Moon Lilith', short: 'Lilith', ends: ['Lilith'] }] as const;
 
+/** which setting groups are open; all start closed and stay as you left them while the app is open */
+const groupOpen: Record<string, boolean> = {};
+
+/** A group of setting sections (What counts, How it's drawn, Patterns) that folds away as a whole. */
+function Group({ id, title, note, children }: { id: string; title: string; note: string; children: React.ReactNode }) {
+  const [open, setOpen] = useState(!!groupOpen[id]);
+  return (
+    <details className="set-fold" open={open} onToggle={(e) => { const v = (e.currentTarget as HTMLDetailsElement).open; groupOpen[id] = v; if (v !== open) setOpen(v); }}>
+      <summary><h4>{title}</h4><span className="chev" aria-hidden /></summary>
+      <p className="set-fold-note">{note}</p>
+      {children}
+    </details>
+  );
+}
+
 export function SettingsPanel({ s, set }: { s: Settings; set: (p: Partial<Settings>) => void }) {
   const setPlanet = (id: BodyId, v: boolean) => set({ planets: { ...s.planets, [id]: v } });
   const setAsp = (id: AspectId, v: boolean) => set({ aspects: { ...s.aspects, [id]: v } });
@@ -132,104 +147,107 @@ export function SettingsPanel({ s, set }: { s: Settings; set: (p: Partial<Settin
         </Sec>
       </>}
       {tab === 'aspects' && <>
-        <div className="set-group"><h4>What counts</h4><p>Decides which aspects exist, everywhere: the wheel, the aspect list and grid, info cards, patterns, summaries and exports. What these leave out is gone, not just hidden.</p></div>
-        {[true, false].map((major) => (
-          <Sec key={String(major)} title={major ? 'Major aspects' : 'Minor aspects'} hint={`${ASPECTS.filter((a) => a.major === major && s.aspects[a.id]).length} of ${ASPECTS.filter((a) => a.major === major).length}`}>
-            <div className="set-h"><span className="note">Show</span><Toggle label="All" on={aAllOn(major)} onChange={(v) => aGroup(major, v)} /></div>
-            <div className="togs">
-              {ASPECTS.filter((a) => a.major === major).map((a) => (
-                <button key={a.id} className={`tog ${s.aspects[a.id] ? 'on' : ''}`} aria-pressed={s.aspects[a.id]} onClick={() => setAsp(a.id, !s.aspects[a.id])}>
-                  <span className="swatch" style={{ background: a.color }} />{ASPECT_INFO[a.id].name}
-                </button>
-              ))}
-            </div>
+        <Group id="drawn" title="How it's drawn" note="Changes the wheel only. Never adds or leaves out an aspect.">
+          <Sec title="Intensity visualizer" hint={{ none: 'None', weights: 'Weights', rarity: 'Rarity', both: 'Both' }[s.intensity]}>
+            <Seg value={s.intensity} onChange={(v) => set({ intensity: v })} options={[['none', 'None'], ['weights', 'Weights'], ['rarity', 'Rarity'], ['both', 'Both']]} />
+            <p className="note">{INTENSITY_NOTE[s.intensity]}</p>
           </Sec>
-        ))}
-      <Sec title="Orbs" hint={{ tight: 'Tight', standard: 'Standard', wide: 'Wide' }[s.orbMode]}>
-          <p className="note orb-lead">How far from exact an aspect can be and still count.</p>
-          <Seg value={s.orbMode} onChange={(v) => set({ orbMode: v })} options={[['tight', 'Tight'], ['standard', 'Standard'], ['wide', 'Wide']]} />
-          <OrbNote mode={s.orbMode} />
-        </Sec>
-      <Sec title="Nodes, angles and Lilith" hint={COUNT_TO.filter((x) => s[x.key] && x.ends.some((e) => s.planets[e])).map((x) => x.short).join(', ') || 'None'}>
-        <div className="set-h sub-h"><h4 className="sub">Count aspects to</h4>
-          <span className="togs">
-            <Toggle label="All" on={COUNT_TO.every((x) => s[x.key])} onChange={() => set(Object.fromEntries(COUNT_TO.map((x) => [x.key, true])) as Partial<Settings>)} />
-            <Toggle label="None" on={COUNT_TO.every((x) => !s[x.key])} onChange={() => set(Object.fromEntries(COUNT_TO.map((x) => [x.key, false])) as Partial<Settings>)} />
-          </span>
-        </div>
-        <div className="togs">
-          {COUNT_TO.map((x) => {
-            const shown = (x.ends as readonly BodyId[]).some((e) => s.planets[e]);
-            return <Toggle key={x.key} label={x.short} on={s[x.key] && shown} disabled={!shown}
-              title={shown ? undefined : `${x.ends.map(shortName).join(' and ')} ${x.ends.length > 1 ? 'are' : 'is'} hidden in Basic`} onChange={(v) => set({ [x.key]: v } as Partial<Settings>)} />;
+        <Sec title="Mirrored aspects" hint={s.mirrors ? 'Both ends' : 'One line'}>
+          <Seg value={s.mirrors ? 'both' : 'one'} onChange={(v) => set({ mirrors: v === 'both' })} options={[['one', 'One line'], ['both', 'Both ends']]} />
+          <p className="note">{s.mirrors ? 'Each contact is drawn to both ends of its axis.' : 'Each contact is drawn once, to the end set below.'} The contacts are the same either way.</p>
+          <h4 className="sub">Draw to</h4>
+          {AXES.map((x) => {
+            const k = x.ends[0] as keyof Settings['axisEnds'];
+            const both = x.ends.every((e) => s.planets[e]) && s[x.key] && !s.mirrors;
+            return <div key={x.key} className={`echo-gap ${both ? '' : 'off'}`}><span>{x.short}</span>
+              <Seg value={s.axisEnds[k]} onChange={(v) => both && set({ axisEnds: { ...s.axisEnds, [k]: v } })} options={[['auto', 'Auto'], [x.ends[0], shortName(x.ends[0])], [x.ends[1], shortName(x.ends[1])]] as [string, string][]} /></div>;
           })}
-        </div>
-        <p className="note">Each axis is two opposite points: it counts while either end is shown, and lines go to a shown end. Lilith switched off here stays on the wheel for its sign and house, without aspects.{COUNT_TO.some((x) => !(x.ends as readonly BodyId[]).some((e) => s.planets[e])) ? ' Greyed out: hidden in Basic.' : ''}</p>
-      </Sec>
-      <Sec title="Which contacts" hint={{ all: 'All', touches: 'Personal+', personal: 'Personal' }[s.aspectPlanets]}>
-        <Seg value={s.aspectPlanets} onChange={(v) => set({ aspectPlanets: v })} options={[['all', 'All'], ['touches', 'Personal+'], ['personal', 'Personal']]} />
-        <p className="note">{{ all: 'Every contact counts.', touches: 'Personal+: contacts with at least one personal end: the Sun, Moon, Mercury, Venus, Mars or an angle. Drops contacts between slow planets alone (like Uranus–Neptune), which a whole generation shares.', personal: 'Personal: only contacts between personal points: the Sun, Moon, Mercury, Venus, Mars and the angles.' }[s.aspectPlanets]}</p>
-        {(() => {
-          // what's actually drawn: hidden points (Basic tab) have no aspects, and angles only with their switch on
-          const live = (id: BodyId) => !!s.planets[id] && axisOn(id, s);
-          // an axis end hidden in Basic only loses its glyph while the other end is shown, so it isn't left out
-          const gone = (id: BodyId) => { const x = AXES.find((ax) => (ax.ends as readonly BodyId[]).includes(id)); return x ? !x.ends.some((e) => s.planets[e]) : !s.planets[id]; };
-          const hidden = ASPECTING.filter((id) => gone(id) && id !== 'SouthNode' && axisOn(id, s));
-          const personal = PERSONAL_PTS.filter(live);
-          return <>
-            {hidden.length > 0 && <p className="note warn-note">Hidden in Basic, so left out everywhere: {hidden.map(shortName).join(', ')}.</p>}
-            {s.aspectPlanets !== 'all' && (personal.length === 0
-              ? <p className="note warn-note">No personal points are shown, so this leaves nothing to count. Show some in Basic, or pick All.</p>
-              : <p className="note">Personal points shown now: {personal.map(shortName).join(', ')}.</p>)}
-          </>;
-        })()}
-      </Sec>
-      <Sec title="Strength" hint={{ all: 'All', hideWeak: 'No weakest third', strongest: 'Strongest quarter' }[s.strengthCut]}>
-        <Stops value={s.strengthCut} onChange={(v) => set({ strengthCut: v })} options={[['all', 'All'], ['hideWeak', 'Drop weakest third'], ['strongest', 'Strongest quarter']]} />
-        <p className="note">{{ all: 'Every aspect that fits your orbs counts.', hideWeak: 'The weakest third is left out.', strongest: 'Only the strongest quarter counts (at least three).' }[s.strengthCut]} Ranked by weight: aspect type, orb, and how personal the points are.</p>
-      </Sec>
-        <Sec title="Synastry echoes" hint={`${{ show: 'Show', dim: 'Dim', hide: 'Hide' }[s.echoes]} · ${s.echoOrb}°`}>
-          <Seg value={s.echoes} onChange={(v) => set({ echoes: v })} options={[['show', 'Show'], ['dim', 'Dim'], ['hide', 'Hide']]} />
-          <div className="echo-gap"><span>Shared within</span><Seg value={String(s.echoOrb)} onChange={(v) => set({ echoOrb: Number(v) })} options={[['2', '2°'], ['3', '3°'], ['4', '4°'], ['5', '5°']]} /></div>
-          <p className="note">In synastry, a contact is an echo when the other person's planet sits within this many degrees of your own copy of it, so it just repeats an aspect one of you was born with. People born close together share their slow planets and make lots of these. Hide leaves them out everywhere. Show and Dim keep them, listed apart from the pair's own contacts, and never in its patterns or repeated contacts.</p>
+          <p className="note">For One line, when both ends are shown. Auto: a conjunction goes to the end it sits on, anything else to the AC, MC or North Node.</p>
         </Sec>
-        <div className="set-group"><h4>How it's drawn</h4><p>Changes the wheel only. Never adds or leaves out an aspect.</p></div>
-        <Sec title="Intensity visualizer" hint={{ none: 'None', weights: 'Weights', rarity: 'Rarity', both: 'Both' }[s.intensity]}>
-          <Seg value={s.intensity} onChange={(v) => set({ intensity: v })} options={[['none', 'None'], ['weights', 'Weights'], ['rarity', 'Rarity'], ['both', 'Both']]} />
-          <p className="note">{INTENSITY_NOTE[s.intensity]}</p>
+        </Group>
+        <Group id="counts" title="What counts" note="Decides which aspects exist, everywhere: the wheel, the aspect list and grid, info cards, patterns, summaries and exports. What these leave out is gone, not just hidden.">
+          {[true, false].map((major) => (
+            <Sec key={String(major)} title={major ? 'Major aspects' : 'Minor aspects'} hint={`${ASPECTS.filter((a) => a.major === major && s.aspects[a.id]).length} of ${ASPECTS.filter((a) => a.major === major).length}`}>
+              <div className="set-h"><span className="note">Show</span><Toggle label="All" on={aAllOn(major)} onChange={(v) => aGroup(major, v)} /></div>
+              <div className="togs">
+                {ASPECTS.filter((a) => a.major === major).map((a) => (
+                  <button key={a.id} className={`tog ${s.aspects[a.id] ? 'on' : ''}`} aria-pressed={s.aspects[a.id]} onClick={() => setAsp(a.id, !s.aspects[a.id])}>
+                    <span className="swatch" style={{ background: a.color }} />{ASPECT_INFO[a.id].name}
+                  </button>
+                ))}
+              </div>
+            </Sec>
+          ))}
+        <Sec title="Orbs" hint={{ tight: 'Tight', standard: 'Standard', wide: 'Wide' }[s.orbMode]}>
+            <p className="note orb-lead">How far from exact an aspect can be and still count.</p>
+            <Seg value={s.orbMode} onChange={(v) => set({ orbMode: v })} options={[['tight', 'Tight'], ['standard', 'Standard'], ['wide', 'Wide']]} />
+            <OrbNote mode={s.orbMode} />
+          </Sec>
+        <Sec title="Nodes, angles and Lilith" hint={(() => { const on = COUNT_TO.filter((x) => s[x.key] && (x.ends as readonly BodyId[]).some((e) => s.planets[e])); return on.length === COUNT_TO.length ? 'All' : on.map((x) => x.short).join(', ') || 'None'; })()}>
+          <div className="set-h sub-h"><h4 className="sub">Count aspects to</h4>
+            <span className="togs">
+              <Toggle label="All" on={COUNT_TO.every((x) => s[x.key])} onChange={() => set(Object.fromEntries(COUNT_TO.map((x) => [x.key, true])) as Partial<Settings>)} />
+              <Toggle label="None" on={COUNT_TO.every((x) => !s[x.key])} onChange={() => set(Object.fromEntries(COUNT_TO.map((x) => [x.key, false])) as Partial<Settings>)} />
+            </span>
+          </div>
+          <div className="togs">
+            {COUNT_TO.map((x) => {
+              const shown = (x.ends as readonly BodyId[]).some((e) => s.planets[e]);
+              return <Toggle key={x.key} label={x.short} on={s[x.key] && shown} disabled={!shown}
+                title={shown ? undefined : `${x.ends.map(shortName).join(' and ')} ${x.ends.length > 1 ? 'are' : 'is'} hidden in Basic`} onChange={(v) => set({ [x.key]: v } as Partial<Settings>)} />;
+            })}
+          </div>
+          <p className="note">Each axis is two opposite points: it counts while either end is shown, and lines go to a shown end. Lilith switched off here stays on the wheel for its sign and house, without aspects.{COUNT_TO.some((x) => !(x.ends as readonly BodyId[]).some((e) => s.planets[e])) ? ' Greyed out: hidden in Basic.' : ''}</p>
         </Sec>
-      <Sec title="Mirrored aspects" hint={s.mirrors ? 'Both ends' : 'One line'}>
-        <Seg value={s.mirrors ? 'both' : 'one'} onChange={(v) => set({ mirrors: v === 'both' })} options={[['one', 'One line'], ['both', 'Both ends']]} />
-        <p className="note">{s.mirrors ? 'Each contact is drawn to both ends of its axis.' : 'Each contact is drawn once, to the end set below.'} The contacts are the same either way.</p>
-        <h4 className="sub">Draw to</h4>
-        {AXES.map((x) => {
-          const k = x.ends[0] as keyof Settings['axisEnds'];
-          const both = x.ends.every((e) => s.planets[e]) && s[x.key] && !s.mirrors;
-          return <div key={x.key} className={`echo-gap ${both ? '' : 'off'}`}><span>{x.short}</span>
-            <Seg value={s.axisEnds[k]} onChange={(v) => both && set({ axisEnds: { ...s.axisEnds, [k]: v } })} options={[['auto', 'Auto'], [x.ends[0], shortName(x.ends[0])], [x.ends[1], shortName(x.ends[1])]] as [string, string][]} /></div>;
-        })}
-        <p className="note">For One line, when both ends are shown. Auto: a conjunction goes to the end it sits on, anything else to the AC, MC or North Node.</p>
-      </Sec>
-        <div className="set-group"><h4>Patterns</h4><p>Groups the aspects that count into shapes. Never adds or leaves out an aspect.</p></div>
-      <Sec title="Pattern detection" hint={[s.patternAngles && 'angles', s.patternPoints && 'nodes & Lilith', s.patternMinors && 'minor shapes'].filter(Boolean).join(', ') || 'planets only'}>
-        <p className="note orb-lead">What can form shapes. Planets always count; some astrologers leave out the rest.</p>
-        <div className="togs">
-          <Toggle label="Angles" on={s.patternAngles} onChange={(v) => set({ patternAngles: v })} />
-          <Toggle label="Nodes & Lilith" on={s.patternPoints} onChange={(v) => set({ patternPoints: v })} />
-        </div>
-        <div className="togs">
-          <Toggle label="Minor-aspect shapes" on={s.patternMinors} onChange={(v) => set({ patternMinors: v })} />
-        </div>
-        {s.patternMinors && <p className="note">Thor's Hammer needs sesquiquadrates switched on, and the Boomerang semi-sextiles.</p>}
-        <p className="note">Points within {{ tight: '3.6°', standard: '6°', wide: '7.8°' }[s.orbMode]} of each other share a corner, shown as "Sun + Mercury". Pattern orbs follow your Orbs setting.</p>
-      </Sec>
-      <Sec title="Repeated contacts" hint={`${s.stackOrb}° · ${s.stackMin}+${s.stackMinors ? ' · minors' : ''}`}>
-        <p className="note orb-lead">Synastry: a point is "a main thread" when enough of the other person's points reach it closely.</p>
-        <div className="echo-gap"><span>Within</span><Seg value={String(s.stackOrb)} onChange={(v) => set({ stackOrb: Number(v) })} options={[['3', '3°'], ['4', '4°'], ['5', '5°']]} /></div>
-        <div className="echo-gap"><span>Needs</span><Seg value={String(s.stackMin)} onChange={(v) => set({ stackMin: Number(v) })} options={[['3', '3 contacts'], ['4', '4 contacts']]} /></div>
-        <div className="togs"><Toggle label="Count minor aspects within 1°" on={s.stackMinors} onChange={(v) => set({ stackMinors: v })} /></div>
-        <p className="note">{s.stackMinors ? 'Major aspects, plus minor ones within 1°.' : 'Major aspects only.'} Each axis counts once; echoes never count.</p>
-      </Sec>
+        <Sec title="Which contacts" hint={{ all: 'All', touches: 'Personal+', personal: 'Personal' }[s.aspectPlanets]}>
+          <Seg value={s.aspectPlanets} onChange={(v) => set({ aspectPlanets: v })} options={[['all', 'All'], ['touches', 'Personal+'], ['personal', 'Personal']]} />
+          <p className="note">{{ all: 'Every contact counts.', touches: 'Personal+: contacts with at least one personal end: the Sun, Moon, Mercury, Venus, Mars or an angle. Drops contacts between slow planets alone (like Uranus–Neptune), which a whole generation shares.', personal: 'Personal: only contacts between personal points: the Sun, Moon, Mercury, Venus, Mars and the angles.' }[s.aspectPlanets]}</p>
+          {(() => {
+            // what's actually drawn: hidden points (Basic tab) have no aspects, and angles only with their switch on
+            const live = (id: BodyId) => !!s.planets[id] && axisOn(id, s);
+            // an axis end hidden in Basic only loses its glyph while the other end is shown, so it isn't left out
+            const gone = (id: BodyId) => { const x = AXES.find((ax) => (ax.ends as readonly BodyId[]).includes(id)); return x ? !x.ends.some((e) => s.planets[e]) : !s.planets[id]; };
+            const hidden = ASPECTING.filter((id) => gone(id) && id !== 'SouthNode' && axisOn(id, s));
+            const personal = PERSONAL_PTS.filter(live);
+            return <>
+              {hidden.length > 0 && <p className="note warn-note">Hidden in Basic, so left out everywhere: {hidden.map(shortName).join(', ')}.</p>}
+              {s.aspectPlanets !== 'all' && (personal.length === 0
+                ? <p className="note warn-note">No personal points are shown, so this leaves nothing to count. Show some in Basic, or pick All.</p>
+                : <p className="note">Personal points shown now: {personal.map(shortName).join(', ')}.</p>)}
+            </>;
+          })()}
+        </Sec>
+        <Sec title="Strength" hint={{ all: 'All', hideWeak: 'No weakest third', strongest: 'Strongest quarter' }[s.strengthCut]}>
+          <Stops value={s.strengthCut} onChange={(v) => set({ strengthCut: v })} options={[['all', 'All'], ['hideWeak', 'Drop weakest third'], ['strongest', 'Strongest quarter']]} />
+          <p className="note">{{ all: 'Every aspect that fits your orbs counts.', hideWeak: 'The weakest third is left out.', strongest: 'Only the strongest quarter counts (at least three).' }[s.strengthCut]} Ranked by weight: aspect type, orb, and how personal the points are.</p>
+        </Sec>
+          <Sec title="Synastry echoes" hint={`${{ show: 'Show', dim: 'Dim', hide: 'Hide' }[s.echoes]} · ${s.echoOrb}°`}>
+            <Seg value={s.echoes} onChange={(v) => set({ echoes: v })} options={[['show', 'Show'], ['dim', 'Dim'], ['hide', 'Hide']]} />
+            <div className="echo-gap"><span>Shared within</span><Seg value={String(s.echoOrb)} onChange={(v) => set({ echoOrb: Number(v) })} options={[['2', '2°'], ['3', '3°'], ['4', '4°'], ['5', '5°']]} /></div>
+            <p className="note">In synastry, a contact is an echo when the other person's planet sits within this many degrees of your own copy of it, so it just repeats an aspect one of you was born with. People born close together share their slow planets and make lots of these. Hide leaves them out everywhere. Show and Dim keep them, listed apart from the pair's own contacts, and never in its patterns or repeated contacts.</p>
+          </Sec>
+        </Group>
+        <Group id="patterns" title="Patterns" note="Groups the aspects that count into shapes. Never adds or leaves out an aspect.">
+        <Sec title="Pattern detection" hint={[s.patternAngles && 'angles', s.patternPoints && 'nodes & Lilith', s.patternMinors && 'minor shapes'].filter(Boolean).join(', ') || 'planets only'}>
+          <p className="note orb-lead">What can form shapes. Planets always count; some astrologers leave out the rest.</p>
+          <div className="togs">
+            <Toggle label="Angles" on={s.patternAngles} onChange={(v) => set({ patternAngles: v })} />
+            <Toggle label="Nodes & Lilith" on={s.patternPoints} onChange={(v) => set({ patternPoints: v })} />
+          </div>
+          <div className="togs">
+            <Toggle label="Minor-aspect shapes" on={s.patternMinors} onChange={(v) => set({ patternMinors: v })} />
+          </div>
+          {s.patternMinors && <p className="note">Thor's Hammer needs sesquiquadrates switched on, and the Boomerang semi-sextiles.</p>}
+          <p className="note">Points within {{ tight: '3.6°', standard: '6°', wide: '7.8°' }[s.orbMode]} of each other share a corner, shown as "Sun + Mercury". Pattern orbs follow your Orbs setting.</p>
+        </Sec>
+        <Sec title="Repeated contacts" hint={`${s.stackOrb}° · ${s.stackMin}+${s.stackMinors ? ' · minors' : ''}`}>
+          <p className="note orb-lead">Synastry: a point is "a main thread" when enough of the other person's points reach it closely.</p>
+          <div className="echo-gap"><span>Within</span><Seg value={String(s.stackOrb)} onChange={(v) => set({ stackOrb: Number(v) })} options={[['3', '3°'], ['4', '4°'], ['5', '5°']]} /></div>
+          <div className="echo-gap"><span>Needs</span><Seg value={String(s.stackMin)} onChange={(v) => set({ stackMin: Number(v) })} options={[['3', '3 contacts'], ['4', '4 contacts']]} /></div>
+          <div className="togs"><Toggle label="Count minor aspects within 1°" on={s.stackMinors} onChange={(v) => set({ stackMinors: v })} /></div>
+          <p className="note">{s.stackMinors ? 'Major aspects, plus minor ones within 1°.' : 'Major aspects only.'} Each axis counts once; echoes never count.</p>
+        </Sec>
+        </Group>
       </>}
       {tab === 'advanced' && <>
         <Sec title="Decans" hint={s.decanSystem === 'chaldean' ? 'Chaldean' : 'Triplicity'}>
