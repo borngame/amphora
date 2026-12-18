@@ -35,6 +35,8 @@ export interface Counted {
   raw: Aspect[];
   /** one line per contact unless mirrored aspects are on: the wheel, the aspect list, the grid, the cards */
   lines: Aspect[];
+  /** one line per contact whatever mirrored aspects says: what gets counted. Drawing both ends never counts a contact twice. */
+  contacts: Aspect[];
   /** each chart's own aspects, both ends of each axis (in a single chart, the same as raw) */
   natalA: Aspect[]; natalB?: Aspect[];
   patterns: Pattern[]; stacks: Stack[];
@@ -89,7 +91,8 @@ export function computeCounted({ A, B, mode, s }: CountInput): Counted {
   };
 
   const raw = cut(mainOf(aspA, aspB).filter((a) => keepContact(a) && !(hideEcho && a.echo)), cross, aspA, aspB);
-  const lines = s.mirrors ? raw : collapseMirrors(raw, cross, ends);
+  const contacts = collapseMirrors(raw, cross, ends);
+  const lines = s.mirrors ? raw : contacts;
   const ownOf = (pts: Point[]) => cut(natalAspects(pts, s.orbMode, s.aspects).filter(keepContact), false, pts);
   const natalA = single ? raw : ownOf(aspA);
   const natalB = B ? ownOf(aspB!) : undefined;
@@ -115,8 +118,9 @@ export function computeCounted({ A, B, mode, s }: CountInput): Counted {
   // every point and axis included. Each contact left out is put down to the first setting that removes it.
   const all = (c: ComputedChart, drop: (id: BodyId) => boolean) => c.points.filter((p) => !drop(p.id));
   const universe = mainOf(all(A, dropA), B ? all(B, dropB) : undefined);
-  const unit = (a: Aspect) => (s.mirrors ? a.id : mirrorKey(a, cross));
-  const shown = new Set(lines.map(unit));
+  // a contact to an axis is one contact, drawn to one end or both: mirrored aspects changes the lines, never the count
+  const unit = (a: Aspect) => mirrorKey(a, cross);
+  const shown = new Set(contacts.map(unit));
   const keptRaw = new Set(raw.map((a) => a.id));
   const why = ['by points you have hidden', 'by "Count aspects to"', 'by the contacts setting', 'as hidden echoes', 'by the strength setting'];
   const pointOut = (id: BodyId) => (onAxis(id) ? !axisShown(id) : !s.planets[id]);
@@ -135,7 +139,7 @@ export function computeCounted({ A, B, mode, s }: CountInput): Counted {
   const hidden = why.filter((r) => out.has(r)).map((r) => [r, out.get(r)!] as [string, number]);
 
   return {
-    shownA, shownB, aspA, aspB, raw, lines, natalA, natalB, patterns, stacks,
+    shownA, shownB, aspA, aspB, raw, lines, contacts, natalA, natalB, patterns, stacks,
     total: groups.size, hidden, relative: s.aspectPlanets !== 'all' || s.strengthCut !== 'all',
     leftOut: leftOut(s, mode), ends,
   };

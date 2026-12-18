@@ -143,6 +143,8 @@ export default function App({ user }: { user: User }) {
   const pointsA = counted?.shownA ?? NONE, pointsB = counted?.shownB;
   /** one line per contact (or both ends, with mirrored aspects on): the wheel, the aspect list, the grid, the cards */
   const aspects = counted?.lines ?? NONE;
+  /** how many contacts count: one per axis contact, even when it's drawn to both ends */
+  const contactsN = counted?.contacts.length ?? 0;
   const patterns = counted?.patterns ?? NONE, stacks = counted?.stacks ?? NONE;
   // hidden axis ends whose axis still counts: the wheel draws lines to them, without a glyph
   const lineEndsA = useMemo(() => (counted ? lineOnly(counted.aspA, counted.shownA) : NONE), [counted]);
@@ -308,7 +310,7 @@ export default function App({ user }: { user: User }) {
             <button role="radio" aria-checked={settings.detail === 'simple' && single} className={settings.detail === 'simple' && single ? 'on' : ''} disabled={!single} onClick={() => set({ detail: 'simple' })}>Simple</button>
             <button role="radio" aria-checked={settings.detail === 'aspects' || !single} className={settings.detail === 'aspects' || !single ? 'on' : ''} onClick={() => set({ detail: 'aspects' })}>Aspects</button>
           </div>
-          {(settings.detail === 'aspects' || !single) && <button className={`count-btn ${dialog === 'aspects' ? 'on' : ''}`} onClick={() => setDialog('aspects')} aria-haspopup="dialog">{aspects.length < (counted?.total ?? 0) ? `${aspects.length} of ${counted!.total}` : aspects.length} aspects</button>}
+          {(settings.detail === 'aspects' || !single) && <button className={`count-btn ${dialog === 'aspects' ? 'on' : ''}`} onClick={() => setDialog('aspects')} aria-haspopup="dialog">{contactsN < (counted?.total ?? 0) ? `${contactsN} of ${counted!.total}` : contactsN} aspects</button>}
           {(patterns.length > 0 || stacks.length > 0) && (
             <button className={`pat-btn ${dialog === 'patterns' || sel?.kind === 'pattern' ? 'on' : ''}`} onClick={() => setDialog('patterns')} aria-haspopup="dialog">
               <span className="g">△︎</span>Aspect patterns<span className="n">{patterns.length + stacks.length}</span>
@@ -337,7 +339,7 @@ export default function App({ user }: { user: User }) {
       {dialog === 'summary' && ctx && (() => { const sp = summaryProps(); return sp && <SummaryModal {...sp} patterns={patterns} stacks={stacks} leftOut={counted?.leftOut ?? []} onExact={setExact} names={ctx} balance={settings.balance} onBalance={(b) => set({ balance: b })} noHouses={mode === 'sky'} privacy={settings.privacy} birth={mode === 'natal' ? chartA?.input : undefined} grid={gridProps()} onSelect={(x) => { if (single && x.kind === 'aspect' && settings.detail === 'simple') set({ detail: 'aspects' }); setSel(onWheel(x)); setDialog(null); }} onClose={() => setDialog(null)} />; })()}
       {dialog === 'patterns' && <PatternsModal patterns={patterns} stacks={stacks} names={ctx} selected={sel?.kind === 'pattern' ? sel.key : undefined} onSelect={(x) => { setSel(x); setDialog(null); if (single && settings.detail === 'simple') set({ detail: 'aspects' }); }} onClose={() => setDialog(null)} />}
       {dialog === 'aspects' && (
-        <AspectsModal aspects={aspects} total={counted?.total ?? 0} hiddenBy={counted?.hidden ?? []} nameA={single ? undefined : chartA?.name} nameB={single ? undefined : chartB?.name} whoA={single ? undefined : `${chartA?.name}'s`} whoB={single ? undefined : mode === 'transits' ? 'transiting' : `${chartB?.name}'s`} hideOrbs={settings.privacy && single}
+        <AspectsModal aspects={aspects} contacts={counted?.contacts ?? NONE} total={counted?.total ?? 0} hiddenBy={counted?.hidden ?? []} nameA={single ? undefined : chartA?.name} nameB={single ? undefined : chartB?.name} whoA={single ? undefined : `${chartA?.name}'s`} whoB={single ? undefined : mode === 'transits' ? 'transiting' : `${chartB?.name}'s`} hideOrbs={settings.privacy && single}
           odds={rarity && (mode === 'natal' || mode === 'synastry') && A ? (a) => {
             const p = A.points.find((x) => x.id === a.a), q = (mode === 'synastry' ? B : A)?.points.find((x) => x.id === a.b);
             return p && q ? aspectOdds(rarity, a, p.lon, q.lon, mode === 'synastry') : null;

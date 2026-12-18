@@ -154,7 +154,7 @@ export function SettingsPanel({ s, set }: { s: Settings; set: (p: Partial<Settin
           </Sec>
         <Sec title="Mirrored aspects" hint={s.mirrors ? 'Both ends' : 'One line'}>
           <Seg value={s.mirrors ? 'both' : 'one'} onChange={(v) => set({ mirrors: v === 'both' })} options={[['one', 'One line'], ['both', 'Both ends']]} />
-          <p className="note">{s.mirrors ? 'Each contact is drawn to both ends of its axis.' : 'Each contact is drawn once, to the end set below.'} The contacts are the same either way.</p>
+          <p className="note">{s.mirrors ? 'Each contact is drawn to both ends of its axis, and still counts once.' : 'Each contact is drawn once, to the end set below.'} The contacts are the same either way.</p>
           <h4 className="sub">Draw to</h4>
           {AXES.map((x) => {
             const k = x.ends[0] as keyof Settings['axisEnds'];
@@ -871,8 +871,10 @@ export function PatternsModal({ patterns, stacks, names, selected, onSelect, onC
 let aspView: { group: 'type' | 'none'; sort: 'orb' | 'rarity' | 'weight' } = { group: 'type', sort: 'orb' };
 
 /** Every aspect that counts, as the wheel draws them, grouped by type or not, tightest or rarest first; click one to open it. */
-export function AspectsModal({ aspects, total, hiddenBy, nameA, nameB, whoA, whoB, hideOrbs, odds, weight, onSelect, onClose }: {
+export function AspectsModal({ aspects, contacts, total, hiddenBy, nameA, nameB, whoA, whoB, hideOrbs, odds, weight, onSelect, onClose }: {
   aspects: Aspect[];
+  /** the same contacts, one per axis contact: what's counted (with mirrored aspects on, aspects lists both ends) */
+  contacts: Aspect[];
   /** every contact found with the current orbs and aspect types, and how many each filter hides */
   total: number; hiddenBy: [string, number][]; nameA?: string; nameB?: string; hideOrbs?: boolean;
   /** whose end each side is, e.g. "Alex's" and "Sam's" (or "transiting"); two-chart views only */
@@ -893,11 +895,12 @@ export function AspectsModal({ aspects, total, hiddenBy, nameA, nameB, whoA, who
   const groups = view.group === 'type'
     ? ASP_LIST.map((d) => ({ d, list: order(aspects.filter((a) => a.type === d.id)) })).filter((g) => g.list.length)
     : [{ d: null, list: order(aspects) }];
-  const counts = ASP_LIST.map((d) => ({ d, n: aspects.filter((a) => a.type === d.id).length })).filter((c) => c.n);
-  const tight = aspects.filter((a) => a.orb < 1).length, echoes = aspects.filter((a) => a.echo).length;
+  const counts = ASP_LIST.map((d) => ({ d, n: contacts.filter((a) => a.type === d.id).length })).filter((c) => c.n);
+  const tight = contacts.filter((a) => a.orb < 1).length, echoes = contacts.filter((a) => a.echo).length;
+  const both = aspects.length - contacts.length;
   const glyph = (id: AspectId) => <span className="g" style={{ color: aDef(id).color }}>{ASPECT_INFO[id].glyph + '\uFE0E'}</span>;
   return (
-    <Modal title={`${aspects.length} aspect${aspects.length === 1 ? '' : 's'} on the wheel`} onClose={onClose}>
+    <Modal title={`${contacts.length} aspect${contacts.length === 1 ? '' : 's'} on the wheel`} onClose={onClose}>
       <div className="asp-sum">
         <div className="as-ctl">
           <div className="sum-filter"><span>Group by:</span><Seg value={view.group} onChange={(v) => change({ group: v })} options={[['type', 'Aspect type'], ['none', 'None']]} /></div>
@@ -906,8 +909,9 @@ export function AspectsModal({ aspects, total, hiddenBy, nameA, nameB, whoA, who
         {!odds && <p className="note">Rarity covers birth charts and synastry only.</p>}
         <p className="note">
           {nameB ? <><span className="as-a">{nameA}</span> × <span className="as-b">{nameB}</span>. </> : null}
-          {`Counting ${hiddenBy.length ? `${aspects.length} of ${total}` : `all ${total}`} aspects found with your orbs and aspect types. `}{hiddenBy.length ? `Left out by your settings: ${hiddenBy.map(([why, n]) => `${n} ${why}`).join(' · ')}.` : 'No other setting leaves any out.'}
+          {`Counting ${hiddenBy.length ? `${contacts.length} of ${total}` : `all ${total}`} aspects found with your orbs and aspect types. `}{hiddenBy.length ? `Left out by your settings: ${hiddenBy.map(([why, n]) => `${n} ${why}`).join(' · ')}.` : 'No other setting leaves any out.'}
         </p>
+        {both > 0 && <p className="note">{`Mirrored aspects is on, so ${both === 1 ? '1 contact to an axis is' : `${both} contacts to an axis are`} listed at both ends. Each counts once.`}</p>}
         <div className="as-counts">
           {counts.map(({ d, n }) => <span key={d.id}>{glyph(d.id)}{n} {ASPECT_INFO[d.id].name.toLowerCase()}{n === 1 ? '' : ASPECT_INFO[d.id].name.endsWith('x') ? 'es' : 's'}</span>)}
         </div>
