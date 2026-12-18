@@ -268,9 +268,9 @@ export function UserPanel({ onNew, onSynastry, onComposite, onSaved, onExport, o
   return (
     <div className="actions">
       <button className="big-btn" onClick={onNew}><b>Natal chart</b><span>Enter a new birth chart</span></button>
+      <button className="big-btn" onClick={onSaved}><b>Saved charts</b><span>{count} saved</span></button>
       <button className="big-btn" onClick={onSynastry} disabled={count < 2}><b>Synastry</b><span>{count < 2 ? 'Save two charts first' : 'Compare two saved charts'}</span></button>
       <button className="big-btn" onClick={onComposite} disabled={count < 2}><b>Composite</b><span>{count < 2 ? 'Save two charts first' : 'One chart for the relationship itself'}</span></button>
-      <button className="big-btn" onClick={onSaved}><b>Saved charts</b><span>{count} saved</span></button>
       <button className="big-btn" onClick={onExport} disabled={!count}><b>Export</b><span>{count ? 'Back up charts as a JSON file' : 'No saved charts yet'}</span></button>
       <button className="big-btn" onClick={onImport}><b>Import</b><span>Load charts from an export</span></button>
     </div>
