@@ -51,12 +51,12 @@ export const isBuiltInName = (name: string) => BUILT_IN.some((b) => b.name.toLow
 const LABEL: Partial<Record<keyof Settings, string>> = {
   orbMode: 'Orbs', aspectPlanets: 'Which contacts count', echoes: 'Synastry echoes', echoOrb: 'Echoes shared within', intensity: 'Intensity visualizer',
   strengthCut: 'Strength', mirrors: 'Mirrored aspects', aspectsToAcAxis: 'Aspects to the AC–DC axis', aspectsToMcAxis: 'Aspects to the MC–IC axis',
-  aspectsToNodes: 'Aspects to the nodes', aspectsToLilith: 'Aspects to Lilith', patternAngles: 'Patterns include angles', patternPoints: 'Patterns include nodes & Lilith', patternMinors: 'Minor-aspect patterns',
+  aspectsToNodes: 'Aspects to the nodes', aspectsToLilith: 'Aspects to Lilith', pointWeight: 'Nodes and Lilith weigh like', patternAngles: 'Patterns include angles', patternPoints: 'Patterns include nodes & Lilith', patternMinors: 'Minor-aspect patterns',
   stackOrb: 'Repeated contacts within', stackMin: 'Repeated contacts need', stackMinors: 'Repeated contacts count tight minor aspects', showDecans: 'Decans', showDegrees: 'Degree labels', decanSystem: 'Decan rulers',
   houseSystem: 'House system', detail: 'Wheel view', balance: 'Element balance',
 };
 const VALUE: Record<string, string> = {
-  tight: 'Tight', standard: 'Standard', wide: 'Wide', all: 'All', touches: 'Personal+', personal: 'Personal', show: 'Show', dim: 'Dim', hide: 'Hide',
+  tight: 'Tight', standard: 'Standard', wide: 'Wide', social: 'Social', outer: 'Outer', weakest: 'Weakest', all: 'All', touches: 'Personal+', personal: 'Personal', show: 'Show', dim: 'Dim', hide: 'Hide',
   none: 'Off', weights: 'Weights', rarity: 'Rarity', both: 'Both', hideWeak: 'Drop the weakest third', strongest: 'Strongest quarter only',
   placidus: 'Placidus', whole: 'Whole sign', equal: 'Equal', porphyry: 'Porphyry', chaldean: 'Chaldean', triplicity: 'Triplicity',
   simple: 'Simple', aspects: 'Aspects', weighted: 'Weighted', basic: 'Basic',

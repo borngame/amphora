@@ -319,27 +319,30 @@ export function comparisonMarkdown(kind: 'synastry' | 'transits', A: SavedChart,
   return L.join('\n');
 }
 
-/** How the person wants the chatbot to read: options from the Chatbot export section. */
+/** How the chatbot should read: the nodes' and Lilith's weight from Settings, and the exact birth times saved with the charts. */
 export interface ReadOptions {
-  /** minor points whose aspects the person weighs like a planet's, by name ("Black Moon Lilith", "the AC–DC axis") */
-  full?: string[];
-  /** Lilith and the nodes when they are read as minor points; leave out for the default */
-  minor?: string[];
+  /** the nodes and Lilith, by name, where their aspects count in this reading */
+  points?: string[];
+  /** their tier, from Settings (default: the outer planets') */
+  pointWeight?: 'personal' | 'social' | 'outer' | 'weakest';
   /** each chart in the reading, with whether its birth time is exact */
   times?: { name: string; exact: boolean }[];
 }
 
 const listOf = (xs: string[]) => (xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`);
 const cap = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
-/** How much Lilith, the nodes and the angles weigh: the default, or the person's own choice. */
+/** How much the nodes and Lilith weigh: the tier chosen in Settings, so the reading matches the app's Weight. */
 function pointRules(o: ReadOptions): string {
-  const minor = o.minor ?? ['Black Moon Lilith', 'the nodes'], full = o.full ?? [];
-  const out: string[] = [];
-  // "the nodes" is plural on its own
-  const many = minor.length > 1 || minor[0] === 'the nodes';
-  if (minor.length) out.push(`- ${cap(listOf(minor))} ${many ? 'are points, not planets' : 'is a point, not a planet'}: mention ${many ? 'them' : 'it'}, but don't let ${many ? 'them' : 'it'} outweigh the Sun, Moon and planets.`);
-  if (full.length) out.push(`- The person weighs aspects to ${listOf(full)} like aspects to a planet: give their tight aspects and conjunctions full weight, and bring them into the main themes where they are strong.`);
-  return out.join('\n');
+  const pts = o.points ?? ['the nodes', 'Black Moon Lilith'];
+  if (!pts.length) return '';
+  const who = cap(listOf(pts)), many = pts.length > 1 || pts[0] === 'the nodes';
+  const they = many ? 'they' : 'it', their = many ? 'their' : 'its';
+  return {
+    personal: `- ${who} weigh${many ? '' : 's'} like the personal planets (Mercury, Venus, Mars): give ${their} tight aspects and conjunctions that weight, and bring ${many ? 'them' : 'it'} into the main themes where ${they} ${many ? 'are' : 'is'} strong.`,
+    social: `- ${who} weigh${many ? '' : 's'} like Jupiter and Saturn: notable, but behind the Sun, Moon, Ascendant and personal planets.`,
+    outer: `- ${who} weigh${many ? '' : 's'} like the outer planets (Uranus, Neptune, Pluto): real, but behind the Sun, Moon, Ascendant, and the personal and social planets.`,
+    weakest: `- ${who} ${many ? 'are minor points' : 'is a minor point'}: mention ${many ? 'them' : 'it'}, but let every planet outweigh ${many ? 'them' : 'it'}.`,
+  }[o.pointWeight ?? 'outer'];
 }
 
 /** How to read the lists, shared by every prompt: these are the mistakes readers made with earlier exports. */

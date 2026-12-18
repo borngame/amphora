@@ -27,7 +27,7 @@ export const localStore: ChartStore = {
 };
 
 /** Fill in anything missing from a saved copy with the defaults, and upgrade old shapes. */
-type OldAngles = { intensityCut?: Settings['strengthCut']; exportAll?: boolean; aspectsToAngles?: boolean; aspectsToAsc?: boolean; aspectsToMc?: boolean; aspectsToDc?: boolean; aspectsToIc?: boolean };
+type OldAngles = { weighLikePlanets?: { Lilith?: boolean; NorthNode?: boolean }; intensityCut?: Settings['strengthCut']; exportAll?: boolean; aspectsToAngles?: boolean; aspectsToAsc?: boolean; aspectsToMc?: boolean; aspectsToDc?: boolean; aspectsToIc?: boolean };
 export const normalizeSettings = (def: Settings, saved: Partial<Settings> & OldAngles): Settings => {
   const s: Partial<Settings> & OldAngles = { ...saved };
   // older saves had one switch for both angles
@@ -46,7 +46,9 @@ export const normalizeSettings = (def: Settings, saved: Partial<Settings> & OldA
   if (s.intensityCut !== undefined) s.strengthCut ??= s.intensity && s.intensity !== 'none' ? s.intensityCut : 'all';
   // every list and export follows the settings now, so there is nothing to switch
   delete s.intensityCut; delete s.exportAll;
-  return { ...def, ...s, planets: { ...def.planets, ...s.planets }, aspects: { ...def.aspects, ...s.aspects }, axisEnds: { ...def.axisEnds, ...s.axisEnds }, weighLikePlanets: { ...def.weighLikePlanets, ...s.weighLikePlanets } };
+  // the chatbot's per-point 'weigh like planets' switches became one weight for the nodes and Lilith
+  if (s.weighLikePlanets) { s.pointWeight ??= s.weighLikePlanets.Lilith || s.weighLikePlanets.NorthNode ? 'personal' : 'outer'; delete s.weighLikePlanets; }
+  return { ...def, ...s, planets: { ...def.planets, ...s.planets }, aspects: { ...def.aspects, ...s.aspects }, axisEnds: { ...def.axisEnds, ...s.axisEnds } };
 };
 /** Settings saved in this browser before they moved to the account (read once, then removed) */
 export const legacyLocalSettings = (): Partial<Settings> | null => {

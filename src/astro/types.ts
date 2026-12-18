@@ -77,8 +77,8 @@ export interface Settings {
   intensity: 'none' | 'weights' | 'rarity' | 'both';
   /** what counts, by strength: every aspect, all but the weakest third, or only the strongest quarter (ranked by weight) */
   strengthCut: 'all' | 'hideWeak' | 'strongest';
-  /** points whose aspects chatbot readings weigh like a planet's: Lilith, the AC–DC axis, the MC–IC axis, the nodes */
-  weighLikePlanets: { Lilith: boolean; ASC: boolean; MC: boolean; NorthNode: boolean };
+  /** how much the nodes and Lilith weigh, as one of the planet tiers: in Weight, Strength, the visualizer and chatbot readings */
+  pointWeight: 'personal' | 'social' | 'outer' | 'weakest';
   /** which contacts count: all, those touching a personal point (Sun–Mars or an angle), or only those between personal points */
   aspectPlanets: 'all' | 'touches' | 'personal';
   /** synastry echoes: contacts that repeat one person's own aspect because both share a planet position */
