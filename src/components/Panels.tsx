@@ -87,12 +87,14 @@ const shortName = (id: BodyId) => ANGLE_SHORT[id] ?? POINTS[id].name;
 const ASPECTING: BodyId[] = ['Sun', 'Moon', 'Mercury', 'Venus', 'Mars', 'Jupiter', 'Saturn', 'Uranus', 'Neptune', 'Pluto', 'NorthNode', 'SouthNode', 'Lilith', 'ASC', 'MC', 'DC', 'IC'];
 const PERSONAL_PTS: BodyId[] = ['Sun', 'Moon', 'Mercury', 'Venus', 'Mars', 'ASC', 'MC', 'DC', 'IC'];
 
-/** the three axes, for the Angles and nodes settings */
+/** the three axes, for the Nodes, angles and Lilith settings */
 const AXES = [
   { key: 'aspectsToAcAxis', name: 'AC–DC axis', short: 'AC–DC', ends: ['ASC', 'DC'] },
   { key: 'aspectsToMcAxis', name: 'MC–IC axis', short: 'MC–IC', ends: ['MC', 'IC'] },
   { key: 'aspectsToNodes', name: 'nodal axis', short: 'Nodal', ends: ['NorthNode', 'SouthNode'] },
 ] as const;
+/** what "Count aspects to" switches: the three axes, and Lilith */
+const COUNT_TO = [...AXES, { key: 'aspectsToLilith', name: 'Black Moon Lilith', short: 'Lilith', ends: ['Lilith'] }] as const;
 
 export function SettingsPanel({ s, set }: { s: Settings; set: (p: Partial<Settings>) => void }) {
   const setPlanet = (id: BodyId, v: boolean) => set({ planets: { ...s.planets, [id]: v } });
@@ -117,7 +119,7 @@ export function SettingsPanel({ s, set }: { s: Settings; set: (p: Partial<Settin
           <div className="togs">{GROUPS.map(([name, ids]) => <Toggle key={name} label={name} on={allOn(ids)} onChange={(v) => group(ids, v)} />)}</div>
           <p className="note">Personal: Sun to Mars. Social: Jupiter and Saturn. Outer: Uranus, Neptune and Pluto, which stay in a sign for years and describe a generation. Hiding a planet leaves it and its aspects out everywhere: the wheel, lists, summaries and exports.</p>
         </Sec>
-        <Sec title="Nodes, Lilith & angles" hint={`${POINT_IDS.filter((i) => s.planets[i]).length} of ${POINT_IDS.length}`}>
+        <Sec title="Nodes, angles and Lilith" hint={`${POINT_IDS.filter((i) => s.planets[i]).length} of ${POINT_IDS.length}`}>
           <div className="set-h"><span className="note">Show</span><Toggle label="All" on={allOn(POINT_IDS)} onChange={(v) => group(POINT_IDS, v)} /></div>
           <div className="togs">{POINT_IDS.map((id) => <Toggle key={id} glyph={isAngle(id) ? undefined : POINTS[id].glyph} label={POINTS[id].name} on={s.planets[id]} onChange={(v) => setPlanet(id, v)} />)}</div>
           <p className="note">Nodes and Lilith use mean positions. Hiding a point leaves it and its aspects out everywhere. The DC, IC and South Node are the exception: hiding one only hides its glyph, and its axis counts while the other end is shown.</p>
@@ -148,21 +150,21 @@ export function SettingsPanel({ s, set }: { s: Settings; set: (p: Partial<Settin
           <Seg value={s.orbMode} onChange={(v) => set({ orbMode: v })} options={[['tight', 'Tight'], ['standard', 'Standard'], ['wide', 'Wide']]} />
           <OrbNote mode={s.orbMode} />
         </Sec>
-      <Sec title="Angles and nodes" hint={AXES.filter((x) => s[x.key] && x.ends.some((e) => s.planets[e])).map((x) => x.short).join(', ') || 'None'}>
+      <Sec title="Nodes, angles and Lilith" hint={COUNT_TO.filter((x) => s[x.key] && x.ends.some((e) => s.planets[e])).map((x) => x.short).join(', ') || 'None'}>
         <div className="set-h sub-h"><h4 className="sub">Count aspects to</h4>
           <span className="togs">
-            <Toggle label="All" on={AXES.every((x) => s[x.key])} onChange={() => set(Object.fromEntries(AXES.map((x) => [x.key, true])) as Partial<Settings>)} />
-            <Toggle label="None" on={AXES.every((x) => !s[x.key])} onChange={() => set(Object.fromEntries(AXES.map((x) => [x.key, false])) as Partial<Settings>)} />
+            <Toggle label="All" on={COUNT_TO.every((x) => s[x.key])} onChange={() => set(Object.fromEntries(COUNT_TO.map((x) => [x.key, true])) as Partial<Settings>)} />
+            <Toggle label="None" on={COUNT_TO.every((x) => !s[x.key])} onChange={() => set(Object.fromEntries(COUNT_TO.map((x) => [x.key, false])) as Partial<Settings>)} />
           </span>
         </div>
         <div className="togs">
-          {AXES.map((x) => {
-            const shown = x.ends.some((e) => s.planets[e]);
+          {COUNT_TO.map((x) => {
+            const shown = (x.ends as readonly BodyId[]).some((e) => s.planets[e]);
             return <Toggle key={x.key} label={x.short} on={s[x.key] && shown} disabled={!shown}
-              title={shown ? undefined : `${x.ends.map(shortName).join(' and ')} are hidden in Basic`} onChange={(v) => set({ [x.key]: v } as Partial<Settings>)} />;
+              title={shown ? undefined : `${x.ends.map(shortName).join(' and ')} ${x.ends.length > 1 ? 'are' : 'is'} hidden in Basic`} onChange={(v) => set({ [x.key]: v } as Partial<Settings>)} />;
           })}
         </div>
-        <p className="note">Each axis is two opposite points: it counts while either end is shown, and lines go to a shown end.{AXES.some((x) => !x.ends.some((e) => s.planets[e])) ? ' Greyed out: both ends hidden in Basic.' : ''}</p>
+        <p className="note">Each axis is two opposite points: it counts while either end is shown, and lines go to a shown end. Lilith switched off here stays on the wheel for its sign and house, without aspects.{COUNT_TO.some((x) => !(x.ends as readonly BodyId[]).some((e) => s.planets[e])) ? ' Greyed out: hidden in Basic.' : ''}</p>
       </Sec>
       <Sec title="Which contacts" hint={{ all: 'All', touches: 'Personal+', personal: 'Personal' }[s.aspectPlanets]}>
         <Seg value={s.aspectPlanets} onChange={(v) => set({ aspectPlanets: v })} options={[['all', 'All'], ['touches', 'Personal+'], ['personal', 'Personal']]} />

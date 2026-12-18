@@ -89,6 +89,8 @@ export interface Settings {
   aspectsToAcAxis: boolean;
   aspectsToMcAxis: boolean;
   aspectsToNodes: boolean;
+  /** count aspects to Black Moon Lilith (it can stay on the wheel for its sign and house without them) */
+  aspectsToLilith: boolean;
   /** draw an aspect to both ends of an axis (true), or once, to the end that reads best (false) */
   mirrors: boolean;
   /** the preset last loaded or saved, so the drawer can show it, and mark it * once settings drift from it */
