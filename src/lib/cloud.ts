@@ -10,8 +10,8 @@ import { db } from './firebase';
 const LOCAL_KEY = 'astro.charts.v1';
 const charts = (uid: string) => collection(db!, 'users', uid, 'charts');
 /** Only the fields the security rules accept (imports can carry extras); no undefined values */
-const clean = ({ id, name, createdAt, input: { date, time, place, lat, lon, tz, utc } }: SavedChart): SavedChart =>
-  JSON.parse(JSON.stringify({ id, name: name.slice(0, 100), createdAt: createdAt || new Date().toISOString(), input: { date, time, place, lat, lon, tz, utc } }));
+const clean = ({ id, name, createdAt, exactTime, input: { date, time, place, lat, lon, tz, utc } }: SavedChart): SavedChart =>
+  JSON.parse(JSON.stringify({ id, name: name.slice(0, 100), createdAt: createdAt || new Date().toISOString(), ...(exactTime ? { exactTime: true } : {}), input: { date, time, place, lat, lon, tz, utc } }));
 
 export function watchCharts(uid: string, onList: (list: SavedChart[]) => void, onError: (e: Error) => void) {
   return onSnapshot(charts(uid), (snap) => {

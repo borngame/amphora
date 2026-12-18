@@ -7,8 +7,9 @@ service cloud.firestore {
       function isOwner() { return request.auth != null && request.auth.uid == uid && request.auth.token.email_verified == true; }
       function validChart() {
         let c = request.resource.data;
-        return c.keys().hasOnly(['id', 'name', 'input', 'createdAt'])
+        return c.keys().hasOnly(['id', 'name', 'input', 'createdAt', 'exactTime'])
           && c.id == chartId
+          && (!('exactTime' in c) || c.exactTime is bool)
           && c.name is string && c.name.size() <= 100
           && c.input is map && c.input.keys().hasOnly(['date', 'time', 'place', 'lat', 'lon', 'tz', 'utc'])
           && c.createdAt is string;

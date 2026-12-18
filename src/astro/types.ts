@@ -27,6 +27,8 @@ export interface SavedChart {
   name: string;
   input: ChartInput;
   createdAt: string;
+  /** the birth time is known exactly (a recorded time), so readings needn't hedge for an uncertain one */
+  exactTime?: boolean;
 }
 
 export interface Point {
@@ -75,6 +77,8 @@ export interface Settings {
   intensity: 'none' | 'weights' | 'rarity' | 'both';
   /** what counts, by strength: every aspect, all but the weakest third, or only the strongest quarter (ranked by weight) */
   strengthCut: 'all' | 'hideWeak' | 'strongest';
+  /** points whose aspects chatbot readings weigh like a planet's: Lilith, the AC–DC axis, the MC–IC axis, the nodes */
+  weighLikePlanets: { Lilith: boolean; ASC: boolean; MC: boolean; NorthNode: boolean };
   /** which contacts count: all, those touching a personal point (Sun–Mars or an angle), or only those between personal points */
   aspectPlanets: 'all' | 'touches' | 'personal';
   /** synastry echoes: contacts that repeat one person's own aspect because both share a planet position */

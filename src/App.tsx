@@ -16,7 +16,7 @@ import { ChartForm, Drawer, ExportPanel, ImportPanel, InfoCard, AspectsModal, Pa
 import { loadRarity, type RarityData, aspectOdds } from './lib/rarity';
 import { computeIntensity } from './lib/intensity';
 import { useTrail } from './lib/trail';
-import { COMPOSITE_PROMPT, modelNote, orbLegend, patternsMarkdown, READ_PROMPT, SKY_PROMPT, synastryPrompt, TRANSIT_PROMPT, buildSummary, chartMarkdown, comparisonMarkdown } from './lib/summary';
+import { compositePrompt, modelNote, orbLegend, patternsMarkdown, readPrompt, skyPrompt, synastryPrompt, transitPrompt, buildSummary, chartMarkdown, comparisonMarkdown } from './lib/summary';
 import { DateTime } from 'luxon';
 import { POINTS, SIGNS } from './data/meanings';
 import { compositeChart, davisonInput, type CompositeMethod } from './astro/composite';
@@ -25,6 +25,8 @@ import { compositeChart, davisonInput, type CompositeMethod } from './astro/comp
 type Dialog = null | 'new' | 'saved' | 'synastry' | 'composite' | 'export' | 'import' | 'summary' | 'patterns' | 'aspects';
 
 export const APP_NAME = 'Amphora';
+/** kept as they are when a preset loads, and never saved into one */
+const NOT_IN_PRESETS = new Set<keyof Settings>(['privacy', 'lastPreset', 'weighLikePlanets']);
 /** one shared empty list, so memos don't see a new one every render */
 const NONE: never[] = [];
 
@@ -66,10 +68,10 @@ export default function App({ user }: { user: User }) {
   // named presets of settings, kept in the account
   const [presets, setPresets] = useState<SettingsPreset[]>([]);
   useEffect(() => watchPresets(user.uid, setPresets, () => {}), [user.uid]);
-  /** only real setting keys, and never privacy mode: that belongs to the moment, not the preset */
+  /** only real setting keys, and never privacy mode (it belongs to the moment) or how the chatbot reads (it belongs to the person) */
   const presetOf = (s: Partial<Settings>): Partial<Settings> => {
     const out: Record<string, unknown> = {};
-    for (const k of Object.keys(DEFAULTS) as (keyof Settings)[]) if (k !== 'privacy' && k !== 'lastPreset' && s[k] !== undefined) out[k] = s[k];
+    for (const k of Object.keys(DEFAULTS) as (keyof Settings)[]) if (!NOT_IN_PRESETS.has(k) && s[k] !== undefined) out[k] = s[k];
     return out as Partial<Settings>;
   };
   const failed = () => setSyncErr('Couldn\u2019t save to your account. Check your connection and try again.');
@@ -166,6 +168,8 @@ export default function App({ user }: { user: User }) {
   };
   const ex = sel && ctx ? explain(sel, ctx) : null;
 
+  /** mark a chart's birth time as exact (or not): it changes how chatbot readings hedge */
+  const setExact = (id: string, v: boolean) => { const c = find(id); if (c) cloudSave(user.uid, { ...c, exactTime: v }).catch(failed); };
   const saveChart = (c: SavedChart) => { cloudSave(user.uid, c).catch(failed); setActiveId(c.id); setSyn(null); setComp(null); setSkyAt(null); setSel(null); setDialog(null); setRight(false); };
 
   /**
@@ -196,15 +200,25 @@ export default function App({ user }: { user: User }) {
       counted.relative ? 'There are no "Many / No …" aspect-type notes: with the contacts or strength setting on, they would describe the setting, not the chart.' : '',
     ].filter(Boolean);
     const note = modelNote([...counted.leftOut, ...pat], orbLegend(settings.orbMode, mode === 'transits', settings.aspects));
-    const extraA = { counts: countsA, profile: !counted.relative };
+    // how the person wants the chatbot to read: the nodes' weight, and which birth times are exact
+    const timeOf = (c?: SavedChart) => (c ? [{ id: c.id, name: c.name, exact: !!c.exactTime }] : []);
+    const times = mode === 'composite' ? [...timeOf(compA), ...timeOf(compB)] : mode === 'sky' ? [] : mode === 'synastry' ? [...timeOf(chartA), ...timeOf(chartB)] : timeOf(chartA);
+    // which minor points' aspects to weigh like a planet's: only points that count here (in either chart)
+    const here = (id: BodyId) => countsA(id) || countsB(id) || counted.aspA.some((p) => p.id === id) || !!counted.aspB?.some((p) => p.id === id);
+    const W = settings.weighLikePlanets;
+    const POINT_NAME = { Lilith: 'Black Moon Lilith', ASC: 'the AC–DC axis', MC: 'the MC–IC axis', NorthNode: 'the nodes' } as const;
+    const keys = (Object.keys(POINT_NAME) as (keyof typeof POINT_NAME)[]).filter((k) => here(k));
+    const read = { full: keys.filter((k) => W[k]).map((k) => POINT_NAME[k]), minor: (['Lilith', 'NorthNode'] as const).filter((k) => here(k) && !W[k]).map((k) => POINT_NAME[k]), times };
+    const allExact = times.length > 0 && times.every((t) => t.exact);
+    const extraA = { counts: countsA, profile: !counted.relative, exactTime: mode === 'composite' ? allExact : !!chartA.exactTime };
     const own = (title?: { title: string; intro: string[]; noHouses?: boolean }) => chartMarkdown(chartA, A, counted.natalA, title, basic, extraA);
     const pats = patternsMarkdown(patterns, stacks, ctx);
-    if (mode === 'natal') return { title: chartA.name, summary: buildSummary(A, false, basic, countsA), markdown: note + own() + pats, prompt: READ_PROMPT };
-    if (mode === 'composite') return { title: `${chartA.name} composite`, summary: buildSummary(A, false, basic, countsA), markdown: note + own({ title: `Composite chart: ${chartA.name}`, intro: [compMethod === 'davison' ? 'Davison composite: a real chart cast for the midpoint in time and space between both births.' : 'Midpoint composite: each point is the midpoint of the two natal positions; houses derived from the composite Midheaven at the average birth latitude.'] }) + pats, prompt: COMPOSITE_PROMPT };
-    if (mode === 'sky') return { title: 'Sky now', summary: buildSummary(A, true, basic, countsA), markdown: note + own({ title: `The sky at ${skyLabel}`, intro: ['Planets in signs only: houses and angles depend on a location, so they are left out.'], noHouses: true }) + pats, prompt: SKY_PROMPT };
+    if (mode === 'natal') return { title: chartA.name, summary: buildSummary(A, false, basic, countsA), markdown: note + own() + pats, prompt: readPrompt(read), times };
+    if (mode === 'composite') return { title: `${chartA.name} composite`, summary: buildSummary(A, false, basic, countsA), markdown: note + own({ title: `Composite chart: ${chartA.name}`, intro: [compMethod === 'davison' ? 'Davison composite: a real chart cast for the midpoint in time and space between both births.' : 'Midpoint composite: each point is the midpoint of the two natal positions; houses derived from the composite Midheaven at the average birth latitude.'] }) + pats, prompt: compositePrompt(read), times };
+    if (mode === 'sky') return { title: 'Sky now', summary: buildSummary(A, true, basic, countsA), markdown: note + own({ title: `The sky at ${skyLabel}`, intro: ['Planets in signs only: houses and angles depend on a location, so they are left out.'], noHouses: true }) + pats, prompt: skyPrompt(read), times };
     const md = note + comparisonMarkdown(mode as 'synastry' | 'transits', chartA, A, chartB!.name, B!, counted.raw, mode === 'transits' ? `${skyLabel} (${chartA.input.tz})` : undefined, countsA, countsB) + pats
-      + '\n\n' + own() + (mode === 'synastry' ? '\n\n' + chartMarkdown(chartB!, B!, counted.natalB ?? [], undefined, basic, { counts: countsB, profile: !counted.relative }) : '');
-    return { title: mode === 'transits' ? `${chartA.name}: sky now` : `${chartA.name} × ${chartB!.name}`, markdown: md, prompt: mode === 'transits' ? TRANSIT_PROMPT : synastryPrompt(counted.raw.some((a) => a.echo), settings.stackOrb, settings.stackMin, settings.stackMinors) };
+      + '\n\n' + own() + (mode === 'synastry' ? '\n\n' + chartMarkdown(chartB!, B!, counted.natalB ?? [], undefined, basic, { counts: countsB, profile: !counted.relative, exactTime: !!chartB!.exactTime }) : '');
+    return { title: mode === 'transits' ? `${chartA.name}: sky now` : `${chartA.name} × ${chartB!.name}`, markdown: md, prompt: mode === 'transits' ? transitPrompt(read) : synastryPrompt(counted.raw.some((a) => a.echo), settings.stackOrb, settings.stackMin, settings.stackMinors, read), times };
   };
   const startSky = (kind: 'sky' | 'transits') => { setSyn(null); setComp(null); setSkyKind(kind); setSkyAt(new Date().toISOString()); setSel(null); };
   const exitCompare = () => { setSyn(null); setComp(null); setSkyAt(null); setSel(null); };
@@ -318,7 +332,7 @@ export default function App({ user }: { user: User }) {
       {dialog === 'saved' && <SavedList charts={charts} privacy={settings.privacy} activeId={chartA?.id} onClose={() => setDialog(null)} onOpen={(id) => { setActiveId(id); setSyn(null); setComp(null); setSkyAt(null); setSel(null); setDialog(null); setRight(false); }} onDelete={(id) => { removeChart(user.uid, id).catch(failed); if (syn && (syn.a === id || syn.b === id)) setSyn(null); if (comp && (comp.a === id || comp.b === id)) setComp(null); }} />}
       {dialog === 'synastry' && <SynastryPicker charts={charts} onClose={() => setDialog(null)} onGo={(a, b) => { setSyn({ a, b }); setComp(null); setSkyAt(null); setSel(null); setDialog(null); setRight(false); }} />}
       {dialog === 'composite' && <SynastryPicker title="Composite" goLabel="Draw composite" labelA="First chart" labelB="Second chart" charts={charts} onClose={() => setDialog(null)} onGo={(a, b) => { setComp({ a, b }); setSyn(null); setSkyAt(null); setSel(null); setDialog(null); setRight(false); }} />}
-      {dialog === 'summary' && ctx && (() => { const sp = summaryProps(); return sp && <SummaryModal {...sp} patterns={patterns} stacks={stacks} leftOut={counted?.leftOut ?? []} names={ctx} balance={settings.balance} onBalance={(b) => set({ balance: b })} noHouses={mode === 'sky'} privacy={settings.privacy} birth={mode === 'natal' ? chartA?.input : undefined} grid={gridProps()} onSelect={(x) => { if (single && x.kind === 'aspect' && settings.detail === 'simple') set({ detail: 'aspects' }); setSel(onWheel(x)); setDialog(null); }} onClose={() => setDialog(null)} />; })()}
+      {dialog === 'summary' && ctx && (() => { const sp = summaryProps(); return sp && <SummaryModal {...sp} patterns={patterns} stacks={stacks} leftOut={counted?.leftOut ?? []} weigh={settings.weighLikePlanets} onWeigh={(w) => set({ weighLikePlanets: { ...settings.weighLikePlanets, ...w } })} onExact={setExact} names={ctx} balance={settings.balance} onBalance={(b) => set({ balance: b })} noHouses={mode === 'sky'} privacy={settings.privacy} birth={mode === 'natal' ? chartA?.input : undefined} grid={gridProps()} onSelect={(x) => { if (single && x.kind === 'aspect' && settings.detail === 'simple') set({ detail: 'aspects' }); setSel(onWheel(x)); setDialog(null); }} onClose={() => setDialog(null)} />; })()}
       {dialog === 'patterns' && <PatternsModal patterns={patterns} stacks={stacks} names={ctx} selected={sel?.kind === 'pattern' ? sel.key : undefined} onSelect={(x) => { setSel(x); setDialog(null); if (single && settings.detail === 'simple') set({ detail: 'aspects' }); }} onClose={() => setDialog(null)} />}
       {dialog === 'aspects' && (
         <AspectsModal aspects={aspects} total={counted?.total ?? 0} hiddenBy={counted?.hidden ?? []} nameA={single ? undefined : chartA?.name} nameB={single ? undefined : chartB?.name} whoA={single ? undefined : `${chartA?.name}'s`} whoB={single ? undefined : mode === 'transits' ? 'transiting' : `${chartB?.name}'s`} hideOrbs={settings.privacy && single}
