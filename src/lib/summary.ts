@@ -238,8 +238,7 @@ function angularPlanets(c: ComputedChart, counts: (id: BodyId) => boolean = () =
  * reader is told that what they leave out was left out on purpose, so it isn't read as missing from the chart.
  */
 export function modelNote(lines: string[], legend: string): string {
-  return '> **The model these lists follow.** Everything below follows the user\'s settings. What they leave out was left out on purpose, not missing from the chart: if a question turns on something left out, say it isn\'t covered here rather than calling it absent.\n'
-    + (lines.length ? '>\n' + lines.map((l) => `> - ${l}`).join('\n') + '\n' : '') + '>\n' + legend;
+  return (lines.length ? lines.map((l) => `> - ${l}`).join('\n') + '\n' : '') + '>\n' + legend;
 }
 
 export function orbLegend(mode: OrbMode, transit = false, enabled?: Partial<Record<string, boolean>>): string {
@@ -329,27 +328,27 @@ export interface ReadOptions {
   times?: { name: string; exact: boolean }[];
 }
 
-const listOf = (xs: string[]) => (xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`);
-const cap = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
-/** How much the nodes and Lilith weigh: the tier chosen in Settings, so the reading matches the app's Weight. */
-function pointRules(o: ReadOptions): string {
-  const pts = o.points ?? ['the nodes', 'Black Moon Lilith'];
-  if (!pts.length) return '';
-  const who = cap(listOf(pts)), many = pts.length > 1 || pts[0] === 'the nodes';
-  const they = many ? 'they' : 'it', their = many ? 'their' : 'its';
-  return {
-    personal: `- ${who} weigh${many ? '' : 's'} like the personal planets (Mercury, Venus, Mars): give ${their} tight aspects and conjunctions that weight, and bring ${many ? 'them' : 'it'} into the main themes where ${they} ${many ? 'are' : 'is'} strong.`,
-    social: `- ${who} weigh${many ? '' : 's'} like Jupiter and Saturn: notable, but behind the Sun, Moon, Ascendant and personal planets.`,
-    outer: `- ${who} weigh${many ? '' : 's'} like the outer planets (Uranus, Neptune, Pluto): real, but behind the Sun, Moon, Ascendant, and the personal and social planets.`,
-    weakest: `- ${who} ${many ? 'are minor points' : 'is a minor point'}: mention ${many ? 'them' : 'it'}, but let every planet outweigh ${many ? 'them' : 'it'}.`,
-  }[o.pointWeight ?? 'outer'];
-}
+// const listOf = (xs: string[]) => (xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`);
+// const cap = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
+// /** How much the nodes and Lilith weigh: the tier chosen in Settings, so the reading matches the app's Weight. */
+// function pointRules(o: ReadOptions): string {
+//   const pts = o.points ?? ['the nodes', 'Black Moon Lilith'];
+//   if (!pts.length) return '';
+//   const who = cap(listOf(pts)), many = pts.length > 1 || pts[0] === 'the nodes';
+//   const they = many ? 'they' : 'it', their = many ? 'their' : 'its';
+//   return {
+//     personal: `- ${who} weigh${many ? '' : 's'} like the personal planets (Mercury, Venus, Mars): give ${their} tight aspects and conjunctions that weight, and bring ${many ? 'them' : 'it'} into the main themes where ${they} ${many ? 'are' : 'is'} strong.`,
+//     social: `- ${who} weigh${many ? '' : 's'} like Jupiter and Saturn: notable, but behind the Sun, Moon, Ascendant and personal planets.`,
+//     outer: `- ${who} weigh${many ? '' : 's'} like the outer planets (Uranus, Neptune, Pluto): real, but behind the Sun, Moon, Ascendant, and the personal and social planets.`,
+//     weakest: `- ${who} ${many ? 'are minor points' : 'is a minor point'}: mention ${many ? 'them' : 'it'}, but let every planet outweigh ${many ? 'them' : 'it'}.`,
+//   }[o.pointWeight ?? 'outer'];
+// }
 
-/** How to read the lists, shared by every prompt: these are the mistakes readers made with earlier exports. */
-const readingRules = (o: ReadOptions) => `How to read the lists:
-- Weigh contacts by orb, using the orb limits at the top of the export. Within about 1° is strong; near the limit is faint but still real.
+/** How to read the lists, shared by every prompt. */
+const readingRules = () => `How to read the lists:
+- Weigh contacts by orb, using the orb limits at the top of the summary. Within about 1° is well-connected; near the limit is faint but still real. Consider dignity as well.
 - Before saying two points have no contact, check the whole list, wide orbs included. If the only contacts are wide, say "some, but loose" rather than "none".
-- Axes: the Ascendant and Descendant, the Midheaven and IC, and the North and South Nodes are each one axis. When a point aspects both ends, the export lists it once, marked as standing for the whole axis; count it once. A conjunction is listed under the end it sits on (a conjunction to the Descendant is also an opposition to the Ascendant). An aspect whose mirror would be out of orb is listed alone, under its own name.${pointRules(o) ? `\n${pointRules(o)}` : ''}
+- Axes: the Ascendant and Descendant, the Midheaven and IC, and the North and South Nodes are each one axis. When a point aspects both ends, the summary lists it once, marked as standing for the whole axis; count it once. A conjunction is listed under the end it sits on (a conjunction to the Descendant is also an opposition to the Ascendant). An aspect whose mirror would be out of orb is listed alone, under its own name.}
 - Uranus, Neptune and Pluto stay in one sign for years, so their signs (and their aspects to each other) describe a generation. Read them through their houses and their contacts with the Sun, Moon, Ascendant and personal planets.
 - The 4th and 10th houses (and the IC and MC) describe the parents as the person experienced them, not as they were. The 10th usually fits the parent who shaped them and prepared them for the world, the 4th the one who was harder to see or know. Do not assign mother or father by default; if the person says which fits, go with that.
 - Planets listed under "Planets on the angles" are among the loudest in the chart, whichever house they fall in.
@@ -366,7 +365,7 @@ function timeRule(o: ReadOptions): string {
   return `${sure.join(' and ')}'s birth time is exact (from a birth record): for that chart, ${EXACT_NOTE}. ${unsure.join(' and ')}'s isn't known as exactly. ${TIME_NOTE}`;
 }
 
-export const readPrompt = (o: ReadOptions = {}) => `You are an experienced, plain-spoken astrologer. Below is a birth chart export (tropical zodiac). Read it for me:
+export const readPrompt = (o: ReadOptions = {}) => `Below is a birth chart summary (tropical zodiac). Read it for me:
 
 1. Start with the big three (Sun, Moon, Ascendant) and the chart ruler, and how they work together.
 2. Describe the element and modality balance and what it says about temperament, including how the Sun's and Moon's elements get on. An element that is missing or barely there often matters as much as the strongest one.
@@ -376,7 +375,7 @@ export const readPrompt = (o: ReadOptions = {}) => `You are an experienced, plai
 
 Write for someone who isn't an astrologer: lead with what it means, and keep the technical detail (degrees, orbs, aspect names) to the few places that back up a claim. Be specific to this chart. Avoid generic horoscope filler, and say so when something is ambiguous.
 
-${readingRules(o)}
+${readingRules()}
 
 ${timeRule(o)}
 
@@ -384,9 +383,9 @@ ${timeRule(o)}
 
 `;
 
-export const compositePrompt = (o: ReadOptions = {}) => `You are an experienced, plain-spoken astrologer. Below is a composite chart for two people (tropical zodiac). Read it as the chart of the relationship itself, not of either person: what the relationship is for, how it behaves (big three and chart ruler), its strongest aspects and themes, where it is likely to get stuck, and where it is strongest. Be specific and practical. Write for someone who isn't an astrologer: lead with what each contact means, and name the aspect behind it without listing them all or reciting orbs.
+export const compositePrompt = (o: ReadOptions = {}) => `Below is a composite chart for two people (tropical zodiac). Read it as the chart of the relationship itself, not of either person: what the relationship is for, how it behaves (big three and chart ruler), its strongest aspects and themes, where it is likely to get stuck, and where it is strongest. Be specific and practical. Write for someone who isn't an astrologer: lead with what each contact means, and name the aspect behind it without listing them all or reciting orbs.
 
-${readingRules(o)}
+${readingRules()}
 
 ${(o.times ?? []).length && (o.times ?? []).every((x) => x.exact) ? 'Both birth times are exact (from a birth record), so the composite\'s angles and houses can be read with confidence.' : 'The composite\'s angles and houses depend on both birth times, so treat them as approximate.'}
 
@@ -394,17 +393,17 @@ ${(o.times ?? []).length && (o.times ?? []).every((x) => x.exact) ? 'Both birth 
 
 `;
 
-export const skyPrompt = (o: ReadOptions = {}) => `You are an experienced, plain-spoken astrologer. Below is the current sky (tropical zodiac). Describe the general astrological weather right now: the sign emphasis and element balance, the tightest aspects between the planets, any retrogrades, and what kind of energy that suggests for anyone over the next few days. This is not a personal reading. Write for someone who isn't an astrologer: lead with what each contact means, and name the aspect behind it without listing them all or reciting orbs.
+export const skyPrompt = () => `Below is the current sky (tropical zodiac). Describe the general astrological weather right now: the sign emphasis and element balance, the tightest aspects between the planets, any retrogrades, and what kind of energy that suggests for anyone over the next few days. This is not a personal reading. Write for someone who isn't an astrologer: lead with what each contact means, and name the aspect behind it without listing them all or reciting orbs.
 
-${readingRules(o)}
+${readingRules()}
 
 ---
 
 `;
 
-export const transitPrompt = (o: ReadOptions = {}) => `You are an experienced, plain-spoken astrologer. Below are today's transits to my birth chart (tropical zodiac). Give me a reading for right now: which transits are most important (tightest orbs, slow outer planets, hits to the Sun, Moon, Ascendant or chart ruler), which houses are being activated, and what that suggests for the coming days. Keep it specific and practical. Write for someone who isn't an astrologer: lead with what each contact means, and name the aspect behind it without listing them all or reciting orbs.
+export const transitPrompt = (o: ReadOptions = {}) => `Below are today's transits to my birth chart (tropical zodiac). Give me a reading for right now: which transits are most important (tightest orbs, slow outer planets, hits to the Sun, Moon, Ascendant or chart ruler), which houses are being activated, and what that suggests for the coming days. Keep it specific and practical. Write for someone who isn't an astrologer: lead with what each contact means, and name the aspect behind it without listing them all or reciting orbs.
 
-${readingRules(o)}
+${readingRules()}
 
 ${timeRule(o)}
 
@@ -413,7 +412,7 @@ ${timeRule(o)}
 `;
 
 /** The synastry prompt has to describe the export it sits on: echoes listed separately, or left out. */
-export const synastryPrompt = (echoesListed: boolean, stackOrb = 4, stackMin = 3, stackMinors = false, o: ReadOptions = {}) => `You are an experienced, plain-spoken astrologer. Below is a synastry comparison between two birth charts (tropical zodiac). Explain the relationship dynamics: the strongest connections and tensions (tightest orbs first), the house overlays (where each person lands in the other's chart), and what this pairing is good at and where it needs work. Write for someone who isn't an astrologer: lead with what each contact means, and name the aspect behind it without listing them all or reciting orbs.
+export const synastryPrompt = (echoesListed: boolean, stackOrb = 4, stackMin = 3, stackMinors = false, o: ReadOptions = {}) => `Below is a synastry comparison between two birth charts (tropical zodiac). Explain the relationship dynamics: the strongest connections and tensions (tightest orbs first), the house overlays (where each person lands in the other's chart), and what this pairing is good at and where it needs work. Write for someone who isn't an astrologer: lead with what each contact means, and name the aspect behind it without listing them all or reciting orbs.
 
 ${echoesListed
     ? 'The export lists "echoes" separately: contacts that only exist because both people have a planet in nearly the same place, so they repeat an aspect one person already has in their own chart. Treat them as background, not as connections specific to this pair, and don\'t rank them alongside the real cross-aspects. The aspect patterns and repeated contacts already leave echoes out.'
@@ -421,7 +420,7 @@ ${echoesListed
 
 Some real contacts are still shared with anyone born near either person: slow planets meeting their own kind (Saturn with Saturn, Jupiter with Jupiter, the nodes) and the outer planets' house overlays. Mention them as background, not as signs of this particular pair.
 
-${readingRules(o)}
+${readingRules()}
 
 "Points receiving repeated contacts" counts close major aspects (conjunction, opposition, square, trine, sextile within ${stackOrb}°)${stackMinors ? ' and near-exact minor aspects (within 1°)' : ' only'} and lists a point once ${stackMin === 3 ? 'three' : 'four'} or more of the other person's points reach it. Each axis (AC–DC, MC–IC, the nodes) counts once. Points joined with "+" in a pattern are conjunct and share one corner.
 
