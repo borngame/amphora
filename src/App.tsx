@@ -22,7 +22,7 @@ import { POINTS, SIGNS } from './data/meanings';
 import { compositeChart, davisonInput, type CompositeMethod } from './astro/composite';
 
 
-type Dialog = null | 'new' | 'saved' | 'synastry' | 'composite' | 'export' | 'import' | 'summary' | 'patterns' | 'aspects';
+type Dialog = null | 'new' | 'edit' | 'saved' | 'synastry' | 'composite' | 'export' | 'import' | 'summary' | 'patterns' | 'aspects';
 
 export const APP_NAME = 'Amphora';
 /** kept as they are when a preset loads, and never saved into one */
@@ -86,6 +86,8 @@ export default function App({ user }: { user: User }) {
   const [left, setLeft] = useState(false);
   const [right, setRight] = useState(false);
   const [dialog, setDialog] = useState<Dialog>(null);
+  /** the saved chart being edited */
+  const [editId, setEditId] = useState<string | null>(null);
   const [about, setAbout] = useState(false);
 
   const set = (p: Partial<Settings>) => { dirty.current = true; setSettings((s) => ({ ...s, ...p })); };
@@ -329,7 +331,9 @@ export default function App({ user }: { user: User }) {
       </Drawer>
 
       {dialog === 'new' && <ChartForm onSave={saveChart} onClose={() => setDialog(null)} />}
-      {dialog === 'saved' && <SavedList charts={charts} privacy={settings.privacy} activeId={chartA?.id} onClose={() => setDialog(null)} onOpen={(id) => { setActiveId(id); setSyn(null); setComp(null); setSkyAt(null); setSel(null); setDialog(null); setRight(false); }} onDelete={(id) => { removeChart(user.uid, id).catch(failed); if (syn && (syn.a === id || syn.b === id)) setSyn(null); if (comp && (comp.a === id || comp.b === id)) setComp(null); }} />}
+      {/* editing saves in place and goes back to the list; whatever is on screen redraws with the new details */}
+      {dialog === 'edit' && editId && find(editId) && <ChartForm key={editId} initial={find(editId)} onSave={(c) => { cloudSave(user.uid, c).catch(failed); setDialog('saved'); }} onClose={() => setDialog('saved')} />}
+      {dialog === 'saved' && <SavedList charts={charts} privacy={settings.privacy} activeId={chartA?.id} onEdit={(id) => { setEditId(id); setDialog('edit'); }} onClose={() => setDialog(null)} onOpen={(id) => { setActiveId(id); setSyn(null); setComp(null); setSkyAt(null); setSel(null); setDialog(null); setRight(false); }} onDelete={(id) => { removeChart(user.uid, id).catch(failed); if (syn && (syn.a === id || syn.b === id)) setSyn(null); if (comp && (comp.a === id || comp.b === id)) setComp(null); }} />}
       {dialog === 'synastry' && <SynastryPicker charts={charts} onClose={() => setDialog(null)} onGo={(a, b) => { setSyn({ a, b }); setComp(null); setSkyAt(null); setSel(null); setDialog(null); setRight(false); }} />}
       {dialog === 'composite' && <SynastryPicker title="Composite" goLabel="Draw composite" labelA="First chart" labelB="Second chart" charts={charts} onClose={() => setDialog(null)} onGo={(a, b) => { setComp({ a, b }); setSyn(null); setSkyAt(null); setSel(null); setDialog(null); setRight(false); }} />}
       {dialog === 'summary' && ctx && (() => { const sp = summaryProps(); return sp && <SummaryModal {...sp} patterns={patterns} stacks={stacks} leftOut={counted?.leftOut ?? []} weigh={settings.weighLikePlanets} onWeigh={(w) => set({ weighLikePlanets: { ...settings.weighLikePlanets, ...w } })} onExact={setExact} names={ctx} balance={settings.balance} onBalance={(b) => set({ balance: b })} noHouses={mode === 'sky'} privacy={settings.privacy} birth={mode === 'natal' ? chartA?.input : undefined} grid={gridProps()} onSelect={(x) => { if (single && x.kind === 'aspect' && settings.detail === 'simple') set({ detail: 'aspects' }); setSel(onWheel(x)); setDialog(null); }} onClose={() => setDialog(null)} />; })()}

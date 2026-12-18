@@ -279,17 +279,19 @@ export function UserPanel({ onNew, onSynastry, onComposite, onSaved, onExport, o
 
 /* ---------- New chart form ---------- */
 
-export function ChartForm({ onSave, onClose }: { onSave: (c: SavedChart) => void; onClose: () => void }) {
-  const [name, setName] = useState('');
-  const [date, setDate] = useState('');
-  const [time, setTime] = useState('12:00');
-  const [exact, setExact] = useState(false);
-  const [q, setQ] = useState('');
+/** A new chart, or an existing one to edit (`initial`): editing keeps its id and creation date. */
+export function ChartForm({ initial, onSave, onClose }: { initial?: SavedChart; onSave: (c: SavedChart) => void; onClose: () => void }) {
+  const i = initial?.input;
+  const [name, setName] = useState(initial?.name ?? '');
+  const [date, setDate] = useState(i?.date ?? '');
+  const [time, setTime] = useState(i?.time ?? '12:00');
+  const [exact, setExact] = useState(!!initial?.exactTime);
+  const [q, setQ] = useState(i?.place ?? '');
   const [results, setResults] = useState<Place[] | null>(null);
-  const [place, setPlace] = useState<Place | null>(null);
+  const [place, setPlace] = useState<Place | null>(i ? { name: i.place, lat: i.lat, lon: i.lon, tz: i.tz } : null);
   const [manual, setManual] = useState(false);
-  const [lat, setLat] = useState(''); const [lon, setLon] = useState('');
-  const [tz, setTz] = useState(Intl.DateTimeFormat().resolvedOptions().timeZone);
+  const [lat, setLat] = useState(i ? String(i.lat) : ''); const [lon, setLon] = useState(i ? String(i.lon) : '');
+  const [tz, setTz] = useState(i?.tz ?? Intl.DateTimeFormat().resolvedOptions().timeZone);
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
 
@@ -310,13 +312,13 @@ export function ChartForm({ onSave, onClose }: { onSave: (c: SavedChart) => void
     if (Math.abs(p.lat) > 90 || Math.abs(p.lon) > 180) return setErr('Coordinates are out of range.');
     const utc = toUtc(date, time, p.tz);
     if (!utc) return setErr('That time does not exist in that timezone (a DST gap?).');
-    onSave({ id: newId(), name: name.trim(), createdAt: new Date().toISOString(), input: { date, time, place: p.name, lat: p.lat, lon: p.lon, tz: p.tz, utc }, ...(exact ? { exactTime: true } : {}) });
+    onSave({ id: initial?.id ?? newId(), name: name.trim(), createdAt: initial?.createdAt ?? new Date().toISOString(), input: { date, time, place: p.name, lat: p.lat, lon: p.lon, tz: p.tz, utc }, ...(exact ? { exactTime: true } : {}) });
   };
 
   return (
-    <Modal title="New natal chart" onClose={onClose}>
+    <Modal title={initial ? `Edit ${initial.name}` : 'New natal chart'} onClose={onClose}>
       <form onSubmit={submit} className="form">
-        <label>Name<input value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Me" autoFocus /></label>
+        <label>Name<input value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Me" autoFocus={!initial} /></label>
         <div className="row2">
           <label>Birth date<input type="date" value={date} onChange={(e) => setDate(e.target.value)} /></label>
           <label>Local time<input type="time" value={time} onChange={(e) => setTime(e.target.value)} /></label>
@@ -348,7 +350,7 @@ export function ChartForm({ onSave, onClose }: { onSave: (c: SavedChart) => void
           </>
         )}
         {err && <p className="err">{err}</p>}
-        <button className="primary" type="submit">Save chart</button>
+        <button className="primary" type="submit">{initial ? 'Save changes' : 'Save chart'}</button>
       </form>
     </Modal>
   );
@@ -356,7 +358,7 @@ export function ChartForm({ onSave, onClose }: { onSave: (c: SavedChart) => void
 
 /* ---------- Saved charts ---------- */
 
-export function SavedList({ charts, activeId, privacy, onOpen, onDelete, onClose }: { charts: SavedChart[]; activeId?: string; privacy?: boolean; onOpen: (id: string) => void; onDelete: (id: string) => void; onClose: () => void }) {
+export function SavedList({ charts, activeId, privacy, onOpen, onEdit, onDelete, onClose }: { charts: SavedChart[]; activeId?: string; privacy?: boolean; onOpen: (id: string) => void; onEdit: (id: string) => void; onDelete: (id: string) => void; onClose: () => void }) {
   const [confirm, setConfirm] = useState<string | null>(null);
   return (
     <Modal title="Saved charts" onClose={onClose}>
@@ -364,7 +366,8 @@ export function SavedList({ charts, activeId, privacy, onOpen, onDelete, onClose
       <ul className="saved">
         {charts.map((c) => (
           <li key={c.id} className={c.id === activeId ? 'active' : ''}>
-            <button className="open" onClick={() => onOpen(c.id)}><b>{c.name}</b>{!privacy && <small>{c.input.date} {c.input.time} · {c.input.place}</small>}</button>
+            <button className="open" onClick={() => onOpen(c.id)}><b>{c.name}</b>{!privacy && <small>{c.input.date} {c.input.time}{c.exactTime ? ' (exact)' : ''} · {c.input.place}</small>}</button>
+            {confirm !== c.id && <button className="edit" onClick={() => onEdit(c.id)} aria-label={`Edit ${c.name}`} title="Edit">Edit</button>}
             {confirm === c.id ? (
               <span className="confirm"><button onClick={() => { onDelete(c.id); setConfirm(null); }}>Delete</button><button onClick={() => setConfirm(null)}>Keep</button></span>
             ) : <button className="del" onClick={() => setConfirm(c.id)} aria-label={`Delete ${c.name}`}>×</button>}
