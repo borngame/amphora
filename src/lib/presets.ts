@@ -51,7 +51,7 @@ export const isBuiltInName = (name: string) => BUILT_IN.some((b) => b.name.toLow
 const LABEL: Partial<Record<keyof Settings, string>> = {
   orbMode: 'Orbs', aspectPlanets: 'Which contacts count', echoes: 'Synastry echoes', echoOrb: 'Echoes shared within', intensity: 'Intensity visualizer',
   strengthCut: 'Strength', mirrors: 'Mirrored aspects', aspectsToAcAxis: 'Aspects to the AC–DC axis', aspectsToMcAxis: 'Aspects to the MC–IC axis',
-  aspectsToNodes: 'Aspects to the nodes', patternAngles: 'Patterns include angles', patternPoints: 'Patterns include nodes & Lilith', patternMinors: 'Minor-aspect patterns',
+  aspectsToNodes: 'Aspects to the nodes', aspectsToLilith: 'Aspects to Lilith', patternAngles: 'Patterns include angles', patternPoints: 'Patterns include nodes & Lilith', patternMinors: 'Minor-aspect patterns',
   stackOrb: 'Repeated contacts within', stackMin: 'Repeated contacts need', stackMinors: 'Repeated contacts count tight minor aspects', showDecans: 'Decans', showDegrees: 'Degree labels', decanSystem: 'Decan rulers',
   houseSystem: 'House system', detail: 'Wheel view', balance: 'Element balance',
 };

@@ -56,7 +56,7 @@ export function computeCounted({ A, B, mode, s }: CountInput): Counted {
   const shownOf = (c: ComputedChart, drop: (id: BodyId) => boolean) => c.points.filter((p) => !!s.planets[p.id] && !drop(p.id));
   // an axis takes part while it's switched on and either end is shown: hiding the DC hides its glyph, not the AC–DC axis
   const axisShown = (id: BodyId) => !!s.planets[id] || !!s.planets[OTHER_END[id]!];
-  const aspects = (id: BodyId) => (onAxis(id) ? axisOn(id, s) && axisShown(id) : !!s.planets[id]);
+  const aspects = (id: BodyId) => (onAxis(id) ? axisOn(id, s) && axisShown(id) : !!s.planets[id] && (id !== 'Lilith' || s.aspectsToLilith));
   const aspOf = (c: ComputedChart, drop: (id: BodyId) => boolean) => c.points.filter((p) => !drop(p.id) && aspects(p.id));
   const shownA = shownOf(A, dropA), shownB = B ? shownOf(B, dropB) : undefined;
   const aspA = aspOf(A, dropA), aspB = B ? aspOf(B, dropB) : undefined;
@@ -118,9 +118,10 @@ export function computeCounted({ A, B, mode, s }: CountInput): Counted {
   const unit = (a: Aspect) => (s.mirrors ? a.id : mirrorKey(a, cross));
   const shown = new Set(lines.map(unit));
   const keptRaw = new Set(raw.map((a) => a.id));
-  const why = ['by points you have hidden', 'by axes switched off', 'by the contacts setting', 'as hidden echoes', 'by the strength setting'];
+  const why = ['by points you have hidden', 'by "Count aspects to"', 'by the contacts setting', 'as hidden echoes', 'by the strength setting'];
   const pointOut = (id: BodyId) => (onAxis(id) ? !axisShown(id) : !s.planets[id]);
-  const stage = (a: Aspect) => pointOut(a.a) || pointOut(a.b) ? 0 : !axisOn(a.a, s) || !axisOn(a.b, s) ? 1
+  const countOff = (id: BodyId) => !axisOn(id, s) || (id === 'Lilith' && !s.aspectsToLilith);
+  const stage = (a: Aspect) => pointOut(a.a) || pointOut(a.b) ? 0 : countOff(a.a) || countOff(a.b) ? 1
     : !keepContact(a) ? 2 : hideEcho && a.echo ? 3 : keptRaw.has(a.id) ? 5 : 4;
   const groups = new Map<string, Aspect[]>();
   for (const a of universe) groups.set(unit(a), [...(groups.get(unit(a)) ?? []), a]);
@@ -155,6 +156,7 @@ export function leftOut(s: Settings, mode: Mode): string[] {
     if (!axisOn(k, s)) out.push(`Aspects to the ${name} axis: switched off.`);
     else if (!s.planets[k] && !s.planets[OTHER_END[k]!]) out.push(`The ${name} axis: both ends hidden, so no aspects to it.`);
   }
+  if (s.planets.Lilith && !s.aspectsToLilith) out.push('Aspects to Black Moon Lilith: switched off (it is still placed by sign and house).');
   if (s.aspectPlanets === 'touches') out.push('Only contacts touching a personal point (Sun to Mars, or an angle); contacts between slower planets alone are left out.');
   if (s.aspectPlanets === 'personal') out.push('Only contacts between personal points (Sun to Mars, and the angles).');
   if (mode === 'synastry' && s.echoes === 'hide') out.push('Echoes (contacts that only repeat an aspect one person was born with) are left out.');

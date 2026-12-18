@@ -205,8 +205,8 @@ export default function App({ user }: { user: User }) {
     // how the person wants the chatbot to read: the nodes' weight, and which birth times are exact
     const timeOf = (c?: SavedChart) => (c ? [{ id: c.id, name: c.name, exact: !!c.exactTime }] : []);
     const times = mode === 'composite' ? [...timeOf(compA), ...timeOf(compB)] : mode === 'sky' ? [] : mode === 'synastry' ? [...timeOf(chartA), ...timeOf(chartB)] : timeOf(chartA);
-    // which minor points' aspects to weigh like a planet's: only points that count here (in either chart)
-    const here = (id: BodyId) => countsA(id) || countsB(id) || counted.aspA.some((p) => p.id === id) || !!counted.aspB?.some((p) => p.id === id);
+    // which minor points' aspects to weigh like a planet's: only points whose aspects count here (in either chart)
+    const here = (id: BodyId) => counted.aspA.some((p) => p.id === id) || !!counted.aspB?.some((p) => p.id === id);
     const W = settings.weighLikePlanets;
     const POINT_NAME = { Lilith: 'Black Moon Lilith', ASC: 'the AC–DC axis', MC: 'the MC–IC axis', NorthNode: 'the nodes' } as const;
     const keys = (Object.keys(POINT_NAME) as (keyof typeof POINT_NAME)[]).filter((k) => here(k));
