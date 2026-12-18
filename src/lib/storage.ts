@@ -46,7 +46,7 @@ export const normalizeSettings = (def: Settings, saved: Partial<Settings> & OldA
   if (s.intensityCut !== undefined) s.strengthCut ??= s.intensity && s.intensity !== 'none' ? s.intensityCut : 'all';
   // every list and export follows the settings now, so there is nothing to switch
   delete s.intensityCut; delete s.exportAll;
-  return { ...def, ...s, planets: { ...def.planets, ...s.planets }, aspects: { ...def.aspects, ...s.aspects }, axisEnds: { ...def.axisEnds, ...s.axisEnds } };
+  return { ...def, ...s, planets: { ...def.planets, ...s.planets }, aspects: { ...def.aspects, ...s.aspects }, axisEnds: { ...def.axisEnds, ...s.axisEnds }, weighLikePlanets: { ...def.weighLikePlanets, ...s.weighLikePlanets } };
 };
 /** Settings saved in this browser before they moved to the account (read once, then removed) */
 export const legacyLocalSettings = (): Partial<Settings> | null => {

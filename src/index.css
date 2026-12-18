@@ -557,3 +557,4 @@ details.sum-export[open] > summary .chev { transform: rotate(45deg); margin-bott
 details.sum-export > summary:hover .sum-sec { color: var(--ink); }
 .sum-sub { font-size: 14px; font-weight: 600; margin: 14px 0 6px; color: var(--ink); }
 .sum-read { margin: 10px 0 2px; flex-wrap: wrap; }
+.sum-sub.small { font-size: 13px; margin: 12px 0 4px; color: var(--dim); }

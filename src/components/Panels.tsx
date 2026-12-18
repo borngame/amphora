@@ -604,7 +604,7 @@ export function Bars({ data }: { data: Record<string, BodyId[]> }) {
 /** the Export section is folded away by default; it stays as you left it while the app is open */
 let showExport = false;
 
-export function SummaryModal({ title, summary, markdown, prompt, grid, privacy, birth, noHouses, patterns, stacks, names, balance, onBalance, leftOut, times, onExact, nodesFull, onNodesFull, onSelect, onClose }: {
+export function SummaryModal({ title, summary, markdown, prompt, grid, privacy, birth, noHouses, patterns, stacks, names, balance, onBalance, leftOut, times, onExact, weigh, onWeigh, onSelect, onClose }: {
   title: string; summary?: Summary; markdown: string; prompt: string;
   grid: GridProps; privacy?: boolean; birth?: ChartInput; noHouses?: boolean; onSelect: (s: Selection) => void; onClose: () => void;
   patterns: Pattern[]; stacks: Stack[]; names: Ctx | null; balance: 'weighted' | 'basic'; onBalance: (b: 'weighted' | 'basic') => void;
@@ -612,7 +612,7 @@ export function SummaryModal({ title, summary, markdown, prompt, grid, privacy, 
   leftOut: string[];
   /** the charts behind this reading, and whether each birth time is exact */
   times: { id: string; name: string; exact: boolean }[]; onExact: (id: string, v: boolean) => void;
-  nodesFull: boolean; onNodesFull: (v: boolean) => void;
+  weigh: Settings['weighLikePlanets']; onWeigh: (w: Partial<Settings['weighLikePlanets']>) => void;
 }) {
   const [open, setOpen] = useState(showExport);
   const [msg, setMsg] = useState('');
@@ -638,9 +638,14 @@ export function SummaryModal({ title, summary, markdown, prompt, grid, privacy, 
           </div>
           <div className="togs sum-read">
             {times.map((t) => <Toggle key={t.id} label={times.length > 1 ? `${t.name}: birth time is exact` : 'Birth time is exact'} on={t.exact} onChange={(v) => onExact(t.id, v)} />)}
-            <Toggle label="Nodes and Lilith weigh like planets" on={nodesFull} onChange={onNodesFull} />
           </div>
-          <p className="note">{times.length ? 'An exact birth time (from a birth record) stops the reading hedging about the angles and houses; it is saved with the chart. ' : ''}With the nodes and Lilith weighted like planets, their tight contacts can lead the reading instead of staying in the background.</p>
+          {times.length > 0 && <p className="note">An exact birth time (from a birth record) stops the reading hedging about the angles and houses. It is saved with the chart.</p>}
+          <h4 className="sum-sub small">Aspects: Weigh like Planets</h4>
+          <div className="togs sum-read">
+            {([['Lilith', 'Lilith'], ['ASC', 'AC/DC'], ['MC', 'MC/IC'], ['NorthNode', 'North/South Nodes']] as const).map(([k, label]) =>
+              <Toggle key={k} label={label} on={weigh[k]} onChange={(v) => onWeigh({ [k]: v })} />)}
+          </div>
+          <p className="note">The reading gives these points' tight aspects and conjunctions the weight of a planet's, so they can lead it instead of staying in the background.</p>
           <p className="note sum-filter-note">Both exports follow your settings{leftOut.length ? ', and tell the chatbot what they leave out:' : ': nothing is left out beyond your orbs and aspect types.'}</p>
           {leftOut.length > 0 && <ul className="notes sum-left-out">{leftOut.map((l) => <li key={l}>{l}</li>)}</ul>}
         </details>
@@ -961,7 +966,7 @@ export function PresetsDock({ presets, current, resolve, onSave, onLoad, onDelet
     document.addEventListener('pointerdown', down, true);
     return () => document.removeEventListener('pointerdown', down, true);
   }, [open]);
-  const bare = (s: Settings) => JSON.stringify(sorted({ ...s, privacy: false, lastPreset: null, nodesFull: false }));
+  const bare = (s: Settings) => JSON.stringify(sorted({ ...s, privacy: false, lastPreset: null, weighLikePlanets: { Lilith: false, ASC: false, MC: false, NorthNode: false } }));
   const now = bare(current);
   // built-ins are about what's drawn, not which view you're in: they leave Simple / Aspects alone
   const builtIns = BUILT_IN.map((b) => ({ ...b, settings: { ...resolve(b.settings), detail: current.detail } }));

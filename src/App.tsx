@@ -26,7 +26,7 @@ type Dialog = null | 'new' | 'saved' | 'synastry' | 'composite' | 'export' | 'im
 
 export const APP_NAME = 'Amphora';
 /** kept as they are when a preset loads, and never saved into one */
-const NOT_IN_PRESETS = new Set<keyof Settings>(['privacy', 'lastPreset', 'nodesFull']);
+const NOT_IN_PRESETS = new Set<keyof Settings>(['privacy', 'lastPreset', 'weighLikePlanets']);
 /** one shared empty list, so memos don't see a new one every render */
 const NONE: never[] = [];
 
@@ -203,7 +203,12 @@ export default function App({ user }: { user: User }) {
     // how the person wants the chatbot to read: the nodes' weight, and which birth times are exact
     const timeOf = (c?: SavedChart) => (c ? [{ id: c.id, name: c.name, exact: !!c.exactTime }] : []);
     const times = mode === 'composite' ? [...timeOf(compA), ...timeOf(compB)] : mode === 'sky' ? [] : mode === 'synastry' ? [...timeOf(chartA), ...timeOf(chartB)] : timeOf(chartA);
-    const read = { nodesFull: settings.nodesFull, times };
+    // which minor points' aspects to weigh like a planet's: only points that count here (in either chart)
+    const here = (id: BodyId) => countsA(id) || countsB(id) || counted.aspA.some((p) => p.id === id) || !!counted.aspB?.some((p) => p.id === id);
+    const W = settings.weighLikePlanets;
+    const POINT_NAME = { Lilith: 'Black Moon Lilith', ASC: 'the AC–DC axis', MC: 'the MC–IC axis', NorthNode: 'the nodes' } as const;
+    const keys = (Object.keys(POINT_NAME) as (keyof typeof POINT_NAME)[]).filter((k) => here(k));
+    const read = { full: keys.filter((k) => W[k]).map((k) => POINT_NAME[k]), minor: (['Lilith', 'NorthNode'] as const).filter((k) => here(k) && !W[k]).map((k) => POINT_NAME[k]), times };
     const allExact = times.length > 0 && times.every((t) => t.exact);
     const extraA = { counts: countsA, profile: !counted.relative, exactTime: mode === 'composite' ? allExact : !!chartA.exactTime };
     const own = (title?: { title: string; intro: string[]; noHouses?: boolean }) => chartMarkdown(chartA, A, counted.natalA, title, basic, extraA);
@@ -327,7 +332,7 @@ export default function App({ user }: { user: User }) {
       {dialog === 'saved' && <SavedList charts={charts} privacy={settings.privacy} activeId={chartA?.id} onClose={() => setDialog(null)} onOpen={(id) => { setActiveId(id); setSyn(null); setComp(null); setSkyAt(null); setSel(null); setDialog(null); setRight(false); }} onDelete={(id) => { removeChart(user.uid, id).catch(failed); if (syn && (syn.a === id || syn.b === id)) setSyn(null); if (comp && (comp.a === id || comp.b === id)) setComp(null); }} />}
       {dialog === 'synastry' && <SynastryPicker charts={charts} onClose={() => setDialog(null)} onGo={(a, b) => { setSyn({ a, b }); setComp(null); setSkyAt(null); setSel(null); setDialog(null); setRight(false); }} />}
       {dialog === 'composite' && <SynastryPicker title="Composite" goLabel="Draw composite" labelA="First chart" labelB="Second chart" charts={charts} onClose={() => setDialog(null)} onGo={(a, b) => { setComp({ a, b }); setSyn(null); setSkyAt(null); setSel(null); setDialog(null); setRight(false); }} />}
-      {dialog === 'summary' && ctx && (() => { const sp = summaryProps(); return sp && <SummaryModal {...sp} patterns={patterns} stacks={stacks} leftOut={counted?.leftOut ?? []} nodesFull={settings.nodesFull} onNodesFull={(v) => set({ nodesFull: v })} onExact={setExact} names={ctx} balance={settings.balance} onBalance={(b) => set({ balance: b })} noHouses={mode === 'sky'} privacy={settings.privacy} birth={mode === 'natal' ? chartA?.input : undefined} grid={gridProps()} onSelect={(x) => { if (single && x.kind === 'aspect' && settings.detail === 'simple') set({ detail: 'aspects' }); setSel(onWheel(x)); setDialog(null); }} onClose={() => setDialog(null)} />; })()}
+      {dialog === 'summary' && ctx && (() => { const sp = summaryProps(); return sp && <SummaryModal {...sp} patterns={patterns} stacks={stacks} leftOut={counted?.leftOut ?? []} weigh={settings.weighLikePlanets} onWeigh={(w) => set({ weighLikePlanets: { ...settings.weighLikePlanets, ...w } })} onExact={setExact} names={ctx} balance={settings.balance} onBalance={(b) => set({ balance: b })} noHouses={mode === 'sky'} privacy={settings.privacy} birth={mode === 'natal' ? chartA?.input : undefined} grid={gridProps()} onSelect={(x) => { if (single && x.kind === 'aspect' && settings.detail === 'simple') set({ detail: 'aspects' }); setSel(onWheel(x)); setDialog(null); }} onClose={() => setDialog(null)} />; })()}
       {dialog === 'patterns' && <PatternsModal patterns={patterns} stacks={stacks} names={ctx} selected={sel?.kind === 'pattern' ? sel.key : undefined} onSelect={(x) => { setSel(x); setDialog(null); if (single && settings.detail === 'simple') set({ detail: 'aspects' }); }} onClose={() => setDialog(null)} />}
       {dialog === 'aspects' && (
         <AspectsModal aspects={aspects} total={counted?.total ?? 0} hiddenBy={counted?.hidden ?? []} nameA={single ? undefined : chartA?.name} nameB={single ? undefined : chartB?.name} whoA={single ? undefined : `${chartA?.name}'s`} whoB={single ? undefined : mode === 'transits' ? 'transiting' : `${chartB?.name}'s`} hideOrbs={settings.privacy && single}

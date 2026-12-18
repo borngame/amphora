@@ -321,20 +321,32 @@ export function comparisonMarkdown(kind: 'synastry' | 'transits', A: SavedChart,
 
 /** How the person wants the chatbot to read: options from the Chatbot export section. */
 export interface ReadOptions {
-  /** give the nodes and Lilith a planet's weight */
-  nodesFull?: boolean;
+  /** minor points whose aspects the person weighs like a planet's, by name ("Black Moon Lilith", "the AC–DC axis") */
+  full?: string[];
+  /** Lilith and the nodes when they are read as minor points; leave out for the default */
+  minor?: string[];
   /** each chart in the reading, with whether its birth time is exact */
   times?: { name: string; exact: boolean }[];
+}
+
+const listOf = (xs: string[]) => (xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`);
+const cap = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
+/** How much Lilith, the nodes and the angles weigh: the default, or the person's own choice. */
+function pointRules(o: ReadOptions): string {
+  const minor = o.minor ?? ['Black Moon Lilith', 'the nodes'], full = o.full ?? [];
+  const out: string[] = [];
+  // "the nodes" is plural on its own
+  const many = minor.length > 1 || minor[0] === 'the nodes';
+  if (minor.length) out.push(`- ${cap(listOf(minor))} ${many ? 'are points, not planets' : 'is a point, not a planet'}: mention ${many ? 'them' : 'it'}, but don't let ${many ? 'them' : 'it'} outweigh the Sun, Moon and planets.`);
+  if (full.length) out.push(`- The person weighs aspects to ${listOf(full)} like aspects to a planet: give their tight aspects and conjunctions full weight, and bring them into the main themes where they are strong.`);
+  return out.join('\n');
 }
 
 /** How to read the lists, shared by every prompt: these are the mistakes readers made with earlier exports. */
 const readingRules = (o: ReadOptions) => `How to read the lists:
 - Weigh contacts by orb, using the orb limits at the top of the export. Within about 1° is strong; near the limit is faint but still real.
 - Before saying two points have no contact, check the whole list, wide orbs included. If the only contacts are wide, say "some, but loose" rather than "none".
-- Axes: the Ascendant and Descendant, the Midheaven and IC, and the North and South Nodes are each one axis. When a point aspects both ends, the export lists it once, marked as standing for the whole axis; count it once. A conjunction is listed under the end it sits on (a conjunction to the Descendant is also an opposition to the Ascendant). An aspect whose mirror would be out of orb is listed alone, under its own name.
-${o.nodesFull
-  ? '- The person reads the nodes and Black Moon Lilith as major points: weigh their tight aspects and conjunctions as you would a planet\'s, and bring them into the main themes where they are strong.'
-  : '- Black Moon Lilith and the nodes are points, not planets: mention them, but don\'t let them outweigh the Sun, Moon and planets.'}
+- Axes: the Ascendant and Descendant, the Midheaven and IC, and the North and South Nodes are each one axis. When a point aspects both ends, the export lists it once, marked as standing for the whole axis; count it once. A conjunction is listed under the end it sits on (a conjunction to the Descendant is also an opposition to the Ascendant). An aspect whose mirror would be out of orb is listed alone, under its own name.${pointRules(o) ? `\n${pointRules(o)}` : ''}
 - Uranus, Neptune and Pluto stay in one sign for years, so their signs (and their aspects to each other) describe a generation. Read them through their houses and their contacts with the Sun, Moon, Ascendant and personal planets.
 - The 4th and 10th houses (and the IC and MC) describe the parents as the person experienced them, not as they were. The 10th usually fits the parent who shaped them and prepared them for the world, the 4th the one who was harder to see or know. Do not assign mother or father by default; if the person says which fits, go with that.
 - Planets listed under "Planets on the angles" are among the loudest in the chart, whichever house they fall in.
