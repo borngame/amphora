@@ -198,10 +198,10 @@ export function SettingsPanel({ s, set }: { s: Settings; set: (p: Partial<Settin
             })}
           </div>
           <p className="note">Each axis is two opposite points: it counts while either end is shown, and lines go to a shown end. Lilith switched off here stays on the wheel for its sign and house, without aspects.{COUNT_TO.some((x) => !(x.ends as readonly BodyId[]).some((e) => s.planets[e])) ? ' Greyed out: hidden in Basic.' : ''}</p>
-          <div className="set-h sub-h"><h4 className="sub">Weight</h4></div>
-          <p className="note">How much the nodes and Lilith weigh, equal to:</p>
+          <div className="set-h sub-h"><h4 className="sub">Weight of the nodes and Lilith</h4></div>
+          <p className="note">They weigh the same as:</p>
           <Stops value={s.pointWeight} onChange={(v) => set({ pointWeight: v })} options={[['personal', 'Personal'], ['social', 'Social'], ['outer', 'Outer'], ['weakest', 'Weakest']]} />
-          <p className="note">{{ personal: 'Like Mercury, Venus and Mars.', social: 'Like Jupiter and Saturn.', outer: 'Like Uranus, Neptune and Pluto.', weakest: 'Below every planet.' }[s.pointWeight]} Used by the Weight sort, the Strength setting, the visualizer and chatbot readings. The angles always weigh like personal planets, and the Ascendant like the Sun and Moon.</p>
+          <p className="note">{{ personal: 'Like Mercury, Venus and Mars.', social: 'Like Jupiter and Saturn.', outer: 'Like Uranus, Neptune and Pluto.', weakest: 'Below every planet.' }[s.pointWeight]} Used by the Weight sort, the Strength setting, the visualizer and chatbot readings. The angles aren't affected: AC–DC always weighs like the Sun and Moon, MC–IC like Venus and Mars.</p>
         </Sec>
         <Sec title="Which contacts" hint={{ all: 'All', touches: 'Personal+', personal: 'Personal' }[s.aspectPlanets]}>
           <Seg value={s.aspectPlanets} onChange={(v) => set({ aspectPlanets: v })} options={[['all', 'All'], ['touches', 'Personal+'], ['personal', 'Personal']]} />
@@ -268,7 +268,7 @@ export function SettingsPanel({ s, set }: { s: Settings; set: (p: Partial<Settin
 
 const INTENSITY_NOTE: Record<Settings['intensity'], string> = {
   none: 'Every planet and aspect is drawn at the same strength.',
-  weights: 'Brightens what weighs most: the Sun, Moon and Ascendant, then Mercury, Venus, Mars and the Midheaven, and the tightest aspects. Slow outer planets and wide aspects fade back.',
+  weights: 'Brightens what weighs most: the Sun, Moon and AC–DC axis, then Mercury, Venus, Mars and the MC–IC axis, and the tightest aspects. Slow outer planets and wide aspects fade back.',
   rarity: 'Brightens what is rare: tight and out-of-sign aspects, and unusual placements, measured against births 1925–2025. Generational placements count for half. Rarity covers birth charts and synastry; Sky now, transits and composites use Weights.',
   both: 'Blends the two evenly: half how much it weighs, half how rare it is. So a rare contact between personal planets shines brightest, and a common one between outer planets fades most. Sky now, transits and composites use Weights.',
 };

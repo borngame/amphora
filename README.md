@@ -51,7 +51,7 @@ Then open the URL it prints (usually http://localhost:5173). The Firebase web co
 
 **Intensity visualizer** (`intensity.ts`, `rarity.ts`)
 - Brightens points and aspects by weight (aspect type, personal points and tight orbs), by rarity, or by both. It only changes the drawing, never what counts.
-- Point weights come in tiers: the Sun, Moon and Ascendant; the personal planets and other angles; the social planets; the outer planets. The nodes and Lilith take the tier chosen in Settings (outer by default), and chatbot readings are told the same.
+- Point weights come in tiers: the Sun, Moon and AC–DC axis; the personal planets and MC–IC axis; the social planets; the outer planets. The nodes and Lilith take the tier chosen in Settings (outer by default), and chatbot readings are told the same.
 
 **Synastry echoes** (`echo.ts`)
 - An echo is a cross-aspect that only exists because both people have a planet in nearly the same place, so it repeats an aspect one of them already has.
