@@ -147,24 +147,10 @@ export function SettingsPanel({ s, set }: { s: Settings; set: (p: Partial<Settin
         </Sec>
       </>}
       {tab === 'aspects' && <>
-        <Group id="drawn" title="How it's drawn" note="Changes the wheel only. Never adds or leaves out an aspect.">
-          <Sec title="Intensity visualizer" hint={{ none: 'None', weights: 'Weights', rarity: 'Rarity', both: 'Both' }[s.intensity]}>
-            <Seg value={s.intensity} onChange={(v) => set({ intensity: v })} options={[['none', 'None'], ['weights', 'Weights'], ['rarity', 'Rarity'], ['both', 'Both']]} />
-            <p className="note">{INTENSITY_NOTE[s.intensity]}</p>
-          </Sec>
-        <Sec title="Mirrored aspects" hint={s.mirrors ? 'Both ends' : 'One line'}>
-          <Seg value={s.mirrors ? 'both' : 'one'} onChange={(v) => set({ mirrors: v === 'both' })} options={[['one', 'One line'], ['both', 'Both ends']]} />
-          <p className="note">{s.mirrors ? 'Each contact is drawn to both ends of its axis, and still counts once.' : 'Each contact is drawn once, to the end set below.'} The contacts are the same either way.</p>
-          <h4 className="sub">Draw to</h4>
-          {AXES.map((x) => {
-            const k = x.ends[0] as keyof Settings['axisEnds'];
-            const both = x.ends.every((e) => s.planets[e]) && s[x.key] && !s.mirrors;
-            return <div key={x.key} className={`echo-gap ${both ? '' : 'off'}`}><span>{x.short}</span>
-              <Seg value={s.axisEnds[k]} onChange={(v) => both && set({ axisEnds: { ...s.axisEnds, [k]: v } })} options={[['auto', 'Auto'], [x.ends[0], shortName(x.ends[0])], [x.ends[1], shortName(x.ends[1])]] as [string, string][]} /></div>;
-          })}
-          <p className="note">For One line, when both ends are shown. Auto: a conjunction goes to the end it sits on, anything else to the AC, MC or North Node.</p>
+        <Sec title="Intensity visualizer" hint={{ none: 'None', weights: 'Weights', rarity: 'Rarity', both: 'Both' }[s.intensity]}>
+          <Seg value={s.intensity} onChange={(v) => set({ intensity: v })} options={[['none', 'None'], ['weights', 'Weights'], ['rarity', 'Rarity'], ['both', 'Both']]} />
+          <p className="note">{INTENSITY_NOTE[s.intensity]}</p>
         </Sec>
-        </Group>
         <Group id="counts" title="What counts" note="Decides which aspects exist, everywhere: the wheel, the aspect list and grid, info cards, patterns, summaries and exports. What these leave out is gone, not just hidden.">
           {[true, false].map((major) => (
             <Sec key={String(major)} title={major ? 'Major aspects' : 'Minor aspects'} hint={`${ASPECTS.filter((a) => a.major === major && s.aspects[a.id]).length} of ${ASPECTS.filter((a) => a.major === major).length}`}>
@@ -179,10 +165,10 @@ export function SettingsPanel({ s, set }: { s: Settings; set: (p: Partial<Settin
             </Sec>
           ))}
         <Sec title="Orbs" hint={{ tight: 'Tight', standard: 'Standard', wide: 'Wide' }[s.orbMode]}>
-            <p className="note orb-lead">How far from exact an aspect can be and still count.</p>
-            <Seg value={s.orbMode} onChange={(v) => set({ orbMode: v })} options={[['tight', 'Tight'], ['standard', 'Standard'], ['wide', 'Wide']]} />
-            <OrbNote mode={s.orbMode} />
-          </Sec>
+          <p className="note orb-lead">How far from exact an aspect can be and still count.</p>
+          <Seg value={s.orbMode} onChange={(v) => set({ orbMode: v })} options={[['tight', 'Tight'], ['standard', 'Standard'], ['wide', 'Wide']]} />
+          <OrbNote mode={s.orbMode} />
+        </Sec>
         <Sec title="Nodes, angles and Lilith" hint={(() => { const on = COUNT_TO.filter((x) => s[x.key] && (x.ends as readonly BodyId[]).some((e) => s.planets[e])); return on.length === COUNT_TO.length ? 'All' : on.map((x) => x.short).join(', ') || 'None'; })()}>
           <div className="set-h sub-h"><h4 className="sub">Count aspects to</h4>
             <span className="togs">
@@ -202,6 +188,18 @@ export function SettingsPanel({ s, set }: { s: Settings; set: (p: Partial<Settin
           <p className="note">They weigh the same as:</p>
           <Stops value={s.pointWeight} onChange={(v) => set({ pointWeight: v })} options={[['personal', 'Personal'], ['social', 'Social'], ['outer', 'Outer'], ['weakest', 'Weakest']]} />
           <p className="note">{{ personal: 'Like Mercury, Venus and Mars.', social: 'Like Jupiter and Saturn.', outer: 'Like Uranus, Neptune and Pluto.', weakest: 'Below every planet.' }[s.pointWeight]} Used by the Weight sort, the Strength setting, the visualizer and chatbot readings. The angles aren't affected: AC–DC always weighs like the Sun and Moon, MC–IC like Venus and Mars.</p>
+        </Sec>
+        <Sec title="Mirrored aspects" hint={s.mirrors ? 'Both ends' : 'One line'}>
+          <Seg value={s.mirrors ? 'both' : 'one'} onChange={(v) => set({ mirrors: v === 'both' })} options={[['one', 'One line'], ['both', 'Both ends']]} />
+          <p className="note">{s.mirrors ? 'Each contact is drawn to both ends of its axis, and still counts once.' : 'Each contact is drawn once, to the end set below.'} The contacts are the same either way.</p>
+          <h4 className="sub">Draw to</h4>
+          {AXES.map((x) => {
+            const k = x.ends[0] as keyof Settings['axisEnds'];
+            const both = x.ends.every((e) => s.planets[e]) && s[x.key] && !s.mirrors;
+            return <div key={x.key} className={`echo-gap ${both ? '' : 'off'}`}><span>{x.short}</span>
+              <Seg value={s.axisEnds[k]} onChange={(v) => both && set({ axisEnds: { ...s.axisEnds, [k]: v } })} options={[['auto', 'Auto'], [x.ends[0], shortName(x.ends[0])], [x.ends[1], shortName(x.ends[1])]] as [string, string][]} /></div>;
+          })}
+          <p className="note">For One line, when both ends are shown. Auto: a conjunction goes to the end it sits on, anything else to the AC, MC or North Node.</p>
         </Sec>
         <Sec title="Which contacts" hint={{ all: 'All', touches: 'Personal+', personal: 'Personal' }[s.aspectPlanets]}>
           <Seg value={s.aspectPlanets} onChange={(v) => set({ aspectPlanets: v })} options={[['all', 'All'], ['touches', 'Personal+'], ['personal', 'Personal']]} />
