@@ -12,11 +12,11 @@ import { aspectOdds, placementOdds, rarityLevel, type RarityData } from './rarit
 export interface Intensity { point: (id: BodyId, who: 'A' | 'B') => number; aspect: (a: Aspect) => number }
 
 /**
- * How much each point weighs, in tiers: the Sun, Moon and Ascendant 3; the personal planets and the other
- * angles 2; the social planets (Jupiter, Saturn) 1.5; the outer planets 1. The nodes and Lilith take the
+ * How much each point weighs, in tiers: the Sun, Moon and the AC–DC axis (the big three's tier) 3; the
+ * personal planets and the MC–IC axis 2; the social planets (Jupiter, Saturn) 1.5; the outer planets 1. The nodes and Lilith take the
  * tier the person chooses (Settings → Nodes, angles and Lilith), or 0.5, below every planet.
  */
-const WEIGHT: Partial<Record<BodyId, number>> = { Sun: 3, Moon: 3, ASC: 3, Mercury: 2, Venus: 2, Mars: 2, MC: 2, DC: 2, IC: 2, Jupiter: 1.5, Saturn: 1.5 };
+const WEIGHT: Partial<Record<BodyId, number>> = { Sun: 3, Moon: 3, ASC: 3, DC: 3, Mercury: 2, Venus: 2, Mars: 2, MC: 2, IC: 2, Jupiter: 1.5, Saturn: 1.5 };
 export const POINT_TIER: Record<PointWeight, number> = { personal: 2, social: 1.5, outer: 1, weakest: 0.5 };
 const MINOR_POINTS = new Set<BodyId>(['NorthNode', 'SouthNode', 'Lilith']);
 /** 0..1: the Sun 1, an outer planet 0.2, the weakest 0 */
