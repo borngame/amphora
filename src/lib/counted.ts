@@ -82,7 +82,7 @@ export function computeCounted({ A, B, mode, s }: CountInput): Counted {
     if (s.strengthCut === 'all' || list.length < 4) return list;
     const one = collapseMirrors(list, isCross, ends);
     if (one.length < 4) return list;
-    const w = computeIntensity({ kind: 'weights', pointsA: pa, pointsB: pb, aspects: one, orbMode: s.orbMode, orbScale: scale, synastry: mode === 'synastry' });
+    const w = computeIntensity({ kind: 'weights', pointsA: pa, pointsB: pb, aspects: one, orbMode: s.orbMode, orbScale: scale, pointWeight: s.pointWeight, synastry: mode === 'synastry' });
     const keep = Math.max(3, Math.ceil(one.length * KEEP[s.strengthCut]));
     const kept = new Set([...one].sort((x, y) => w.aspect(y) - w.aspect(x)).slice(0, keep).map((a) => mirrorKey(a, isCross)));
     return list.filter((a) => kept.has(mirrorKey(a, isCross)));

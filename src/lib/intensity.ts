@@ -3,15 +3,24 @@
  * Weights: personal points, tight orbs and major aspects count most. Rarity: how unusual it is among real births.
  * Both: the average of the two.
  */
-import type { Aspect, AspectId, BodyId, OrbMode, Point } from '../astro/types';
+import type { Aspect, AspectId, BodyId, OrbMode, Point, Settings } from '../astro/types';
+
+type PointWeight = Settings['pointWeight'];
 import { ORB_SCALE, aspectDef } from '../astro/aspects';
 import { aspectOdds, placementOdds, rarityLevel, type RarityData } from './rarity';
 
 export interface Intensity { point: (id: BodyId, who: 'A' | 'B') => number; aspect: (a: Aspect) => number }
 
-/** Same scale as the weighted element balance */
-const WEIGHT: Partial<Record<BodyId, number>> = { Sun: 3, Moon: 3, ASC: 3, Mercury: 2, Venus: 2, Mars: 2, MC: 2, DC: 2, IC: 2 };
-const w = (id: BodyId) => ((WEIGHT[id] ?? 1) - 1) / 2; // 0..1
+/**
+ * How much each point weighs, in tiers: the Sun, Moon and Ascendant 3; the personal planets and the other
+ * angles 2; the social planets (Jupiter, Saturn) 1.5; the outer planets 1. The nodes and Lilith take the
+ * tier the person chooses (Settings → Nodes, angles and Lilith), or 0.5, below every planet.
+ */
+const WEIGHT: Partial<Record<BodyId, number>> = { Sun: 3, Moon: 3, ASC: 3, Mercury: 2, Venus: 2, Mars: 2, MC: 2, DC: 2, IC: 2, Jupiter: 1.5, Saturn: 1.5 };
+export const POINT_TIER: Record<PointWeight, number> = { personal: 2, social: 1.5, outer: 1, weakest: 0.5 };
+const MINOR_POINTS = new Set<BodyId>(['NorthNode', 'SouthNode', 'Lilith']);
+/** 0..1: the Sun 1, an outer planet 0.2, the weakest 0 */
+const weightOf = (id: BodyId, tier: PointWeight) => ((MINOR_POINTS.has(id) ? POINT_TIER[tier] : WEIGHT[id] ?? 1) - 0.5) / 2.5;
 /**
  * How much an aspect type weighs. Majors in full; minor aspects less, because their small orbs make almost any
  * of them "tight" against its own limit. Modern practice weighs a minor aspect mainly when it is near-exact and
@@ -32,9 +41,12 @@ interface Input {
   synastry: boolean;
   rarity?: RarityData;
   latA?: number; latB?: number;
+  /** the nodes' and Lilith's tier (default: the outer planets') */
+  pointWeight?: PointWeight;
 }
 
 export function computeIntensity(inp: Input): Intensity {
+  const w = (id: BodyId) => weightOf(id, inp.pointWeight ?? 'outer');
   const lonOf = (id: BodyId, who: 'A' | 'B') => ((who === 'B' ? inp.pointsB : inp.pointsA) ?? []).find((p) => p.id === id)?.lon;
   const bWho: 'A' | 'B' = inp.pointsB ? 'B' : 'A';
   const key = (id: BodyId, who: 'A' | 'B') => who + id;

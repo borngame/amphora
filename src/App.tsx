@@ -26,7 +26,7 @@ type Dialog = null | 'new' | 'edit' | 'saved' | 'synastry' | 'composite' | 'expo
 
 export const APP_NAME = 'Amphora';
 /** kept as they are when a preset loads, and never saved into one */
-const NOT_IN_PRESETS = new Set<keyof Settings>(['privacy', 'lastPreset', 'weighLikePlanets']);
+const NOT_IN_PRESETS = new Set<keyof Settings>(['privacy', 'lastPreset']);
 /** one shared empty list, so memos don't see a new one every render */
 const NONE: never[] = [];
 
@@ -158,8 +158,8 @@ export default function App({ user }: { user: User }) {
   const intensity = useMemo(() => {
     if (!A || settings.intensity === 'none') return null;
     const rare = settings.intensity !== 'weights' && !!rarity && (mode === 'natal' || mode === 'synastry');
-    return computeIntensity({ kind: rare ? (settings.intensity === 'both' ? 'both' : 'rarity') : 'weights', pointsA, pointsB: single ? undefined : pointsB, aspects, orbMode: settings.orbMode, orbScale: mode === 'transits' ? 0.4 : 1, synastry: mode === 'synastry', rarity, latA: chartA?.input.lat, latB: chartB?.input.lat });
-  }, [A, settings.intensity, settings.orbMode, rarity, mode, single, pointsA, pointsB, aspects, chartA?.input.lat, chartB?.input.lat]);
+    return computeIntensity({ kind: rare ? (settings.intensity === 'both' ? 'both' : 'rarity') : 'weights', pointsA, pointsB: single ? undefined : pointsB, aspects, orbMode: settings.orbMode, pointWeight: settings.pointWeight, orbScale: mode === 'transits' ? 0.4 : 1, synastry: mode === 'synastry', rarity, latA: chartA?.input.lat, latB: chartB?.input.lat });
+  }, [A, settings.intensity, settings.orbMode, settings.pointWeight, rarity, mode, single, pointsA, pointsB, aspects, chartA?.input.lat, chartB?.input.lat]);
 
   /** an aspect picked through its other axis end (an export, an old link): open the line the wheel draws */
   const onWheel = (x: Selection): Selection => {
@@ -202,15 +202,13 @@ export default function App({ user }: { user: User }) {
       counted.relative ? 'There are no "Many / No …" aspect-type notes: with the contacts or strength setting on, they would describe the setting, not the chart.' : '',
     ].filter(Boolean);
     const note = modelNote([...counted.leftOut, ...pat], orbLegend(settings.orbMode, mode === 'transits', settings.aspects));
-    // how the person wants the chatbot to read: the nodes' weight, and which birth times are exact
+    // which birth times are exact
     const timeOf = (c?: SavedChart) => (c ? [{ id: c.id, name: c.name, exact: !!c.exactTime }] : []);
     const times = mode === 'composite' ? [...timeOf(compA), ...timeOf(compB)] : mode === 'sky' ? [] : mode === 'synastry' ? [...timeOf(chartA), ...timeOf(chartB)] : timeOf(chartA);
-    // which minor points' aspects to weigh like a planet's: only points whose aspects count here (in either chart)
+    // the nodes' and Lilith's weight comes from Settings; the prompt names them only where their aspects count
     const here = (id: BodyId) => counted.aspA.some((p) => p.id === id) || !!counted.aspB?.some((p) => p.id === id);
-    const W = settings.weighLikePlanets;
-    const POINT_NAME = { Lilith: 'Black Moon Lilith', ASC: 'the AC–DC axis', MC: 'the MC–IC axis', NorthNode: 'the nodes' } as const;
-    const keys = (Object.keys(POINT_NAME) as (keyof typeof POINT_NAME)[]).filter((k) => here(k));
-    const read = { full: keys.filter((k) => W[k]).map((k) => POINT_NAME[k]), minor: (['Lilith', 'NorthNode'] as const).filter((k) => here(k) && !W[k]).map((k) => POINT_NAME[k]), times };
+    const points = [here('NorthNode') ? 'the nodes' : '', here('Lilith') ? 'Black Moon Lilith' : ''].filter(Boolean);
+    const read = { points, pointWeight: settings.pointWeight, times };
     const allExact = times.length > 0 && times.every((t) => t.exact);
     const extraA = { counts: countsA, profile: !counted.relative, exactTime: mode === 'composite' ? allExact : !!chartA.exactTime };
     const own = (title?: { title: string; intro: string[]; noHouses?: boolean }) => chartMarkdown(chartA, A, counted.natalA, title, basic, extraA);
@@ -336,7 +334,7 @@ export default function App({ user }: { user: User }) {
       {dialog === 'saved' && <SavedList charts={charts} privacy={settings.privacy} activeId={chartA?.id} onEdit={(id) => { setEditId(id); setDialog('edit'); }} onClose={() => setDialog(null)} onOpen={(id) => { setActiveId(id); setSyn(null); setComp(null); setSkyAt(null); setSel(null); setDialog(null); setRight(false); }} onDelete={(id) => { removeChart(user.uid, id).catch(failed); if (syn && (syn.a === id || syn.b === id)) setSyn(null); if (comp && (comp.a === id || comp.b === id)) setComp(null); }} />}
       {dialog === 'synastry' && <SynastryPicker charts={charts} onClose={() => setDialog(null)} onGo={(a, b) => { setSyn({ a, b }); setComp(null); setSkyAt(null); setSel(null); setDialog(null); setRight(false); }} />}
       {dialog === 'composite' && <SynastryPicker title="Composite" goLabel="Draw composite" labelA="First chart" labelB="Second chart" charts={charts} onClose={() => setDialog(null)} onGo={(a, b) => { setComp({ a, b }); setSyn(null); setSkyAt(null); setSel(null); setDialog(null); setRight(false); }} />}
-      {dialog === 'summary' && ctx && (() => { const sp = summaryProps(); return sp && <SummaryModal {...sp} patterns={patterns} stacks={stacks} leftOut={counted?.leftOut ?? []} weigh={settings.weighLikePlanets} onWeigh={(w) => set({ weighLikePlanets: { ...settings.weighLikePlanets, ...w } })} onExact={setExact} names={ctx} balance={settings.balance} onBalance={(b) => set({ balance: b })} noHouses={mode === 'sky'} privacy={settings.privacy} birth={mode === 'natal' ? chartA?.input : undefined} grid={gridProps()} onSelect={(x) => { if (single && x.kind === 'aspect' && settings.detail === 'simple') set({ detail: 'aspects' }); setSel(onWheel(x)); setDialog(null); }} onClose={() => setDialog(null)} />; })()}
+      {dialog === 'summary' && ctx && (() => { const sp = summaryProps(); return sp && <SummaryModal {...sp} patterns={patterns} stacks={stacks} leftOut={counted?.leftOut ?? []} onExact={setExact} names={ctx} balance={settings.balance} onBalance={(b) => set({ balance: b })} noHouses={mode === 'sky'} privacy={settings.privacy} birth={mode === 'natal' ? chartA?.input : undefined} grid={gridProps()} onSelect={(x) => { if (single && x.kind === 'aspect' && settings.detail === 'simple') set({ detail: 'aspects' }); setSel(onWheel(x)); setDialog(null); }} onClose={() => setDialog(null)} />; })()}
       {dialog === 'patterns' && <PatternsModal patterns={patterns} stacks={stacks} names={ctx} selected={sel?.kind === 'pattern' ? sel.key : undefined} onSelect={(x) => { setSel(x); setDialog(null); if (single && settings.detail === 'simple') set({ detail: 'aspects' }); }} onClose={() => setDialog(null)} />}
       {dialog === 'aspects' && (
         <AspectsModal aspects={aspects} total={counted?.total ?? 0} hiddenBy={counted?.hidden ?? []} nameA={single ? undefined : chartA?.name} nameB={single ? undefined : chartB?.name} whoA={single ? undefined : `${chartA?.name}'s`} whoB={single ? undefined : mode === 'transits' ? 'transiting' : `${chartB?.name}'s`} hideOrbs={settings.privacy && single}
@@ -344,7 +342,7 @@ export default function App({ user }: { user: User }) {
             const p = A.points.find((x) => x.id === a.a), q = (mode === 'synastry' ? B : A)?.points.find((x) => x.id === a.b);
             return p && q ? aspectOdds(rarity, a, p.lon, q.lon, mode === 'synastry') : null;
           } : undefined}
-          weight={(() => { const wi = A ? computeIntensity({ kind: 'weights', pointsA, pointsB: single ? undefined : pointsB, aspects, orbMode: settings.orbMode, orbScale: mode === 'transits' ? 0.4 : 1, synastry: mode === 'synastry', latA: chartA?.input.lat, latB: chartB?.input.lat }) : null; return wi ? wi.aspect : undefined; })()}
+          weight={(() => { const wi = A ? computeIntensity({ kind: 'weights', pointsA, pointsB: single ? undefined : pointsB, aspects, orbMode: settings.orbMode, pointWeight: settings.pointWeight, orbScale: mode === 'transits' ? 0.4 : 1, synastry: mode === 'synastry', latA: chartA?.input.lat, latB: chartB?.input.lat }) : null; return wi ? wi.aspect : undefined; })()}
           onSelect={(x) => { setSel(x); setDialog(null); }} onClose={() => setDialog(null)} />
       )}
       {dialog === 'export' && <ExportPanel charts={charts} privacy={settings.privacy} onClose={() => setDialog(null)} />}
