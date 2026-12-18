@@ -283,6 +283,7 @@ export function ChartForm({ onSave, onClose }: { onSave: (c: SavedChart) => void
   const [name, setName] = useState('');
   const [date, setDate] = useState('');
   const [time, setTime] = useState('12:00');
+  const [exact, setExact] = useState(false);
   const [q, setQ] = useState('');
   const [results, setResults] = useState<Place[] | null>(null);
   const [place, setPlace] = useState<Place | null>(null);
@@ -309,7 +310,7 @@ export function ChartForm({ onSave, onClose }: { onSave: (c: SavedChart) => void
     if (Math.abs(p.lat) > 90 || Math.abs(p.lon) > 180) return setErr('Coordinates are out of range.');
     const utc = toUtc(date, time, p.tz);
     if (!utc) return setErr('That time does not exist in that timezone (a DST gap?).');
-    onSave({ id: newId(), name: name.trim(), createdAt: new Date().toISOString(), input: { date, time, place: p.name, lat: p.lat, lon: p.lon, tz: p.tz, utc } });
+    onSave({ id: newId(), name: name.trim(), createdAt: new Date().toISOString(), input: { date, time, place: p.name, lat: p.lat, lon: p.lon, tz: p.tz, utc }, ...(exact ? { exactTime: true } : {}) });
   };
 
   return (
@@ -320,6 +321,7 @@ export function ChartForm({ onSave, onClose }: { onSave: (c: SavedChart) => void
           <label>Birth date<input type="date" value={date} onChange={(e) => setDate(e.target.value)} /></label>
           <label>Local time<input type="time" value={time} onChange={(e) => setTime(e.target.value)} /></label>
         </div>
+        <label className="check"><input type="checkbox" checked={exact} onChange={(e) => setExact(e.target.checked)} /> The birth time is exact (from a birth record), so chatbot readings needn't allow for an uncertain time</label>
         {!manual ? (
           <>
             <label>Birth place
@@ -599,13 +601,20 @@ export function Bars({ data }: { data: Record<string, BodyId[]> }) {
   );
 }
 
-export function SummaryModal({ title, summary, markdown, prompt, grid, privacy, birth, noHouses, patterns, stacks, names, balance, onBalance, leftOut, onSelect, onClose }: {
+/** the Export section is folded away by default; it stays as you left it while the app is open */
+let showExport = false;
+
+export function SummaryModal({ title, summary, markdown, prompt, grid, privacy, birth, noHouses, patterns, stacks, names, balance, onBalance, leftOut, times, onExact, nodesFull, onNodesFull, onSelect, onClose }: {
   title: string; summary?: Summary; markdown: string; prompt: string;
   grid: GridProps; privacy?: boolean; birth?: ChartInput; noHouses?: boolean; onSelect: (s: Selection) => void; onClose: () => void;
   patterns: Pattern[]; stacks: Stack[]; names: Ctx | null; balance: 'weighted' | 'basic'; onBalance: (b: 'weighted' | 'basic') => void;
   /** what the settings leave out, in words */
   leftOut: string[];
+  /** the charts behind this reading, and whether each birth time is exact */
+  times: { id: string; name: string; exact: boolean }[]; onExact: (id: string, v: boolean) => void;
+  nodesFull: boolean; onNodesFull: (v: boolean) => void;
 }) {
+  const [open, setOpen] = useState(showExport);
   const [msg, setMsg] = useState('');
   const [revealed, setRevealed] = useState(false);
   const pos = (p: string) => (privacy ? p.replace(/^.*′ /, '') : p);
@@ -614,14 +623,27 @@ export function SummaryModal({ title, summary, markdown, prompt, grid, privacy, 
   return (
     <Modal title={title} onClose={onClose} wide>
       <div className="summary">
-        <h3 className="sum-sec">Export</h3>
-        <div className="row-btn left small-btns">
-          <button onClick={() => copy(prompt + markdown, 'Prompt and summary')}>Copy prompt for chatbot</button>
-          <button onClick={() => copy(markdown, 'Summary')}>Copy summary</button>
-          <button onClick={() => { downloadJsonText(`${fileName}.md`, markdown); }}>Download .md</button>
-        </div>
-        <p className="note sum-filter-note">This page and the export follow your settings{leftOut.length ? ', and the export tells the chatbot what they leave out:' : ': nothing is left out beyond your orbs and aspect types.'}</p>
-        {leftOut.length > 0 && <ul className="notes sum-left-out">{leftOut.map((l) => <li key={l}>{l}</li>)}</ul>}
+        <details className="sum-export" open={open} onToggle={(e) => { const v = (e.currentTarget as HTMLDetailsElement).open; showExport = v; if (v !== open) setOpen(v); }}>
+          <summary><span className="chev" aria-hidden /><h3 className="sum-sec">Export</h3></summary>
+          <h4 className="sum-sub">Summary</h4>
+          <div className="row-btn left small-btns">
+            <button onClick={() => copy(markdown, 'Summary')}>Copy summary</button>
+            <button onClick={() => { downloadJsonText(`${fileName}.md`, markdown); }}>Download .md</button>
+          </div>
+          <h4 className="sum-sub">Chatbot export</h4>
+          <p className="note">The summary with a reading prompt on top, ready to paste into any chatbot.</p>
+          <div className="row-btn left small-btns">
+            <button onClick={() => copy(prompt + markdown, 'Prompt and summary')}>Copy prompt for chatbot</button>
+            <button onClick={() => { downloadJsonText(`${fileName} chatbot.md`, prompt + markdown); }}>Download .md</button>
+          </div>
+          <div className="togs sum-read">
+            {times.map((t) => <Toggle key={t.id} label={times.length > 1 ? `${t.name}: birth time is exact` : 'Birth time is exact'} on={t.exact} onChange={(v) => onExact(t.id, v)} />)}
+            <Toggle label="Nodes and Lilith weigh like planets" on={nodesFull} onChange={onNodesFull} />
+          </div>
+          <p className="note">{times.length ? 'An exact birth time (from a birth record) stops the reading hedging about the angles and houses; it is saved with the chart. ' : ''}With the nodes and Lilith weighted like planets, their tight contacts can lead the reading instead of staying in the background.</p>
+          <p className="note sum-filter-note">Both exports follow your settings{leftOut.length ? ', and tell the chatbot what they leave out:' : ': nothing is left out beyond your orbs and aspect types.'}</p>
+          {leftOut.length > 0 && <ul className="notes sum-left-out">{leftOut.map((l) => <li key={l}>{l}</li>)}</ul>}
+        </details>
         <hr className="sum-rule" />
         {msg && <p className="note">{msg}</p>}
         {birth && (
@@ -939,7 +961,7 @@ export function PresetsDock({ presets, current, resolve, onSave, onLoad, onDelet
     document.addEventListener('pointerdown', down, true);
     return () => document.removeEventListener('pointerdown', down, true);
   }, [open]);
-  const bare = (s: Settings) => JSON.stringify(sorted({ ...s, privacy: false, lastPreset: null }));
+  const bare = (s: Settings) => JSON.stringify(sorted({ ...s, privacy: false, lastPreset: null, nodesFull: false }));
   const now = bare(current);
   // built-ins are about what's drawn, not which view you're in: they leave Simple / Aspects alone
   const builtIns = BUILT_IN.map((b) => ({ ...b, settings: { ...resolve(b.settings), detail: current.detail } }));
@@ -982,7 +1004,7 @@ export function PresetsDock({ presets, current, resolve, onSave, onLoad, onDelet
               {changes.length
                 ? <><p className="pp-h">Loading it changes:</p><ul className="pp-list">{changes.map((c) => <li key={c}>{c}</li>)}</ul></>
                 : <p className="note">Nothing: these are your current settings.</p>}
-              <p className="note">Privacy mode stays as it is.</p>
+              <p className="note">Privacy mode and the chatbot reading options stay as they are.</p>
               <div className="presets-io">
                 <button className="primary" onClick={() => load(peek.id, peek.name, peek.settings)}>Apply</button>
                 <button onClick={() => setPeek(null)}>Cancel</button>
