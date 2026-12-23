@@ -1,5 +1,6 @@
 {
   "projects": {
+    "default": "amphora-astro",
     "staging": "amphora-astro"
   },
   "targets": {},
