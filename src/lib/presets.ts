@@ -1,0 +1,82 @@
+import type { Settings } from '../astro/types';
+import { DEFAULTS } from './defaults';
+import { POINTS } from '../data/meanings';
+import { ASPECT_INFO } from '../data/meanings';
+
+/** A preset that ships with the app: always there, can be loaded or exported, never changed or deleted. */
+export interface BuiltInPreset { id: string; name: string; description: string; settings: Settings }
+
+const allAspects = Object.fromEntries(Object.keys(DEFAULTS.aspects).map((k) => [k, true])) as Settings['aspects'];
+const allPoints = Object.fromEntries(Object.keys(DEFAULTS.planets).map((k) => [k, true])) as Settings['planets'];
+
+/** conjunction, sextile, square, trine, opposition */
+const ptolemaic = Object.fromEntries(Object.keys(DEFAULTS.aspects).map((k) => [k, ['conjunction', 'opposition', 'trine', 'square', 'sextile'].includes(k)])) as Settings['aspects'];
+
+export const BUILT_IN: BuiltInPreset[] = [
+  {
+    id: 'builtin-balanced', name: 'Balanced',
+    description: 'The standard settings. Load it to reset everything.',
+    settings: DEFAULTS,
+  },
+  {
+    id: 'builtin-focused', name: 'Focused',
+    description: 'About half as many aspects, and only the ones that say the most about you.',
+    settings: { ...DEFAULTS, aspectPlanets: 'touches', strengthCut: 'hideWeak' },
+  },
+  {
+    id: 'builtin-traditional', name: 'Traditional',
+    description: 'Closer to how astrology worked before the outer planets were discovered: seven planets, five aspects, wide orbs and whole-sign houses. The meanings stay modern.',
+    settings: {
+      ...DEFAULTS, houseSystem: 'whole', orbMode: 'wide', patternMinors: false, aspects: ptolemaic,
+      planets: { ...DEFAULTS.planets, Uranus: false, Neptune: false, Pluto: false, Lilith: false },
+    },
+  },
+  {
+    id: 'builtin-wide', name: 'Everything',
+    description: 'Every point, every aspect and wide orbs. Busy on purpose: good for checking whether an aspect exists at all.',
+    settings: { ...DEFAULTS, planets: allPoints, aspects: allAspects, orbMode: 'wide', echoes: 'show', mirrors: true, patternAngles: true, patternPoints: true, stackMinors: true },
+  },
+];
+
+export const isBuiltInName = (name: string) => BUILT_IN.some((b) => b.name.toLowerCase() === name.trim().toLowerCase());
+
+/* ---- what loading a preset would change ---- */
+
+const LABEL: Partial<Record<keyof Settings, string>> = {
+  orbMode: 'Orbs', aspectPlanets: 'Which contacts count', echoes: 'Synastry echoes', echoOrb: 'Echoes shared within',
+  strengthCut: 'Strength', mirrors: 'Mirrored aspects', aspectsToAcAxis: 'Aspects to the AC–DC axis', aspectsToMcAxis: 'Aspects to the MC–IC axis',
+  aspectsToNodes: 'Aspects to the nodes', aspectsToLilith: 'Aspects to Lilith', patternAngles: 'Patterns include angles', patternPoints: 'Patterns include nodes & Lilith', patternMinors: 'Minor-aspect patterns',
+  stackOrb: 'Repeated contacts within', stackMin: 'Repeated contacts need', stackMinors: 'Repeated contacts count tight minor aspects', showDecans: 'Decans', showDegrees: 'Degree labels', decanSystem: 'Decan rulers',
+  houseSystem: 'House system', balance: 'Element balance',
+};
+const VALUE: Record<string, string> = {
+  tight: 'Tight', standard: 'Standard', wide: 'Wide', all: 'All', touches: 'Personal+', personal: 'Personal', show: 'Show', dim: 'Dim', hide: 'Hide',
+  hideWeak: 'Drop the weakest third', strongest: 'Strongest quarter only',
+  placidus: 'Placidus', whole: 'Whole sign', equal: 'Equal', porphyry: 'Porphyry', chaldean: 'Chaldean', triplicity: 'Triplicity',
+  weighted: 'Weighted', basic: 'Basic',
+};
+const show = (k: keyof Settings, v: unknown) => {
+  if (k === 'mirrors') return v ? 'both ends' : 'one line';
+  if (k === 'stackOrb' || k === 'echoOrb') return `${v}°`;
+  if (k === 'stackMin') return `${v} contacts`;
+  if (typeof v === 'boolean') return v ? 'On' : 'Off';
+  return VALUE[String(v)] ?? String(v);
+};
+const short = (id: string) => ({ ASC: 'AC', MC: 'MC', DC: 'DC', IC: 'IC' } as Record<string, string>)[id] ?? POINTS[id as keyof typeof POINTS]?.name ?? id;
+
+/** Plain lines saying what would change: "Orbs: Standard → Tight", "Shows: DC, IC". Privacy mode never changes. */
+export function presetChanges(from: Settings, to: Settings): string[] {
+  const out: string[] = [];
+  for (const k of Object.keys(LABEL) as (keyof Settings)[]) {
+    if (JSON.stringify(from[k]) !== JSON.stringify(to[k])) out.push(`${LABEL[k]}: ${show(k, from[k])} \u2192 ${show(k, to[k])}`);
+  }
+  const on = (rec: Record<string, boolean>, other: Record<string, boolean>) => Object.keys(rec).filter((k) => rec[k] && !other[k]);
+  const showP = on(to.planets, from.planets), hideP = on(from.planets, to.planets);
+  if (showP.length) out.push(`Shows: ${showP.map(short).join(', ')}`);
+  if (hideP.length) out.push(`Hides: ${hideP.map(short).join(', ')}`);
+  const name = (k: string) => ASPECT_INFO[k as keyof typeof ASPECT_INFO].name.toLowerCase();
+  const onA = on(to.aspects, from.aspects), offA = on(from.aspects, to.aspects);
+  if (onA.length) out.push(`Turns on: ${onA.map(name).join(', ')}`);
+  if (offA.length) out.push(`Turns off: ${offA.map(name).join(', ')}`);
+  return out;
+}
